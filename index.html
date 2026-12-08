@@ -1197,40 +1197,46 @@
       return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
     }
 
-    function moveEvalsToChessisCaps(topCp, moveCp) {
+        function moveEvalsToChessisCaps(topCp, moveCp) {
       var cpDiff = Math.max(0, topCp - moveCp);
-      if (cpDiff <= 2) return 99.2;
+      if (cpDiff <= 6) return 100.0;
       var winBefore = exactWinPctFloat(topCp);
       var winAfter = exactWinPctFloat(moveCp);
       var winLoss = Math.max(0, winBefore - winAfter);
-      // Kalibrasi kompensasi Depth 13 -> Depth 20 Chessis/Chess.com
-      var effWinLoss = (winLoss * 1.16) + (cpDiff * 0.032);
+      if (winLoss <= 0.8 && cpDiff <= 12) return 100.0;
+      var effWinLoss = winLoss <= 6
+        ? (winLoss * 0.92 + cpDiff * 0.015)
+        : (winLoss * 1.24 + cpDiff * 0.038);
       var acc = 103.1668 * Math.exp(-0.04354 * effWinLoss) - 3.1669;
       return Math.max(0, Math.min(100, acc));
     }
 
     function isChessisBrilliant(pos, cand, cpLossFromBest, secondBestGap, moveIndex) {
       if (cand.isFallback) return false;
-      if (moveIndex < 8) return false;
-      if (cpLossFromBest > 8) return false;
-      if (cand.cp < 80 || cand.cp > 480) return false;
-      if (secondBestGap < 95) return false;
+      if (moveIndex < 10) return false;
+      if (cpLossFromBest > 3) return false;
+      if (cand.cp < -20 || cand.cp > 260) return false;
+      if (secondBestGap < 145) return false;
 
       var m = cand.moveObj;
-      if (!m || m.piece === 'p' || m.piece === 'k') return false;
+      if (!m || m.piece === 'p' || m.piece === 'k' || m.givesCheck) return false;
 
-      var opp = pos.turn === 'w' ? 'b' : 'w';
+      var myColor = pos.turn;
+      var opp = myColor === 'w' ? 'b' : 'w';
       var next = pos.clone();
       next.applyMoveRaw(m);
       var targetAttacked = next.isSquareAttacked(m.to.r, m.to.c, opp);
+      var targetDefended = next.isSquareAttacked(m.to.r, m.to.c, myColor);
       var myVal = PIECE_VALUES[m.piece] || 0;
       var capVal = m.captured ? (PIECE_VALUES[m.captured] || 0) : 0;
 
-      var isSacrifice = targetAttacked && (myVal > capVal + 90);
-      if (!isSacrifice) return false;
+      // Wajib pengorbanan perwira murni yang tidak terlindungi & tidak dibalas dengan untung langsung
+      var isTrueSacrifice = targetAttacked && !targetDefended && (myVal >= capVal + 200);
+      if (!isTrueSacrifice) return false;
 
-      return hashFenRoll(pos.fen(), 77) < 0.45;
+      return hashFenRoll(pos.fen(), 77) < 0.25;
     }
+
 
     function isSafeHumanMove(pos, cand, trueTopCp, maxAllowedCpLoss) {
       var loss = trueTopCp - cand.cp;
@@ -2075,21 +2081,21 @@
       strip.scrollLeft = strip.scrollWidth;
     }
 
-    function calcChessisBlendedAccuracy(scores) {
+        function calcChessisBlendedAccuracy(scores) {
       if (!scores || scores.length === 0) return null;
       var arithSum = 0;
       var harmSum = 0;
       for (var i = 0; i < scores.length; i++) {
-        var s = Math.max(10, Math.min(100, scores[i]));
+        var s = Math.max(4, Math.min(100, scores[i]));
         arithSum += s;
         harmSum += 1 / s;
       }
       var arithMean = arithSum / scores.length;
       var harmMean = scores.length / harmSum;
-      // Bobot CAPS2 terkalibrasi (40% Arithmetic + 60% Harmonic) menyamai Chessis & Chess.com
-      var blended = (arithMean * 0.40) + (harmMean * 0.60);
+      var blended = (arithMean * 0.35) + (harmMean * 0.65);
       return Math.max(0, Math.min(100, blended));
     }
+
 
     function renderStats() {
       var wCounts = { brilliant:0, great:0, best:0, good:0, inaccuracy:0, mistake:0, blunder:0 };
