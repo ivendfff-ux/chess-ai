@@ -1083,9 +1083,7 @@
       var book = GM_OPENING_BOOK[pos.shortFen()];
       if (book && book.indexOf(moveObj.uci) !== -1) bonus += 40;
       if (moveObj.castle) bonus += 45;
-      // Dorong pengembangan perwira keluar dari baris awal
       if ((moveObj.piece === 'n' || moveObj.piece === 'b') && moveObj.from.r === homeRow) bonus += 28;
-      // Hukum langkah perwira mundur ke baris awal tanpa makan
       if ((moveObj.piece === 'n' || moveObj.piece === 'b') && moveObj.to.r === homeRow && !moveObj.captured) bonus -= 42;
       if (moveObj.piece === 'r') {
         if (moveObj.from.r === homeRow && (moveObj.from.c === 0 || moveObj.from.c === 7)) bonus += 24;
@@ -1129,17 +1127,11 @@
       return ((h >>> 0) % 1000) / 1000;
     }
 
-    // Kalibrasi CAPS2 Chessis presisi tinggi:
-    // - Langkah optimal (loss <= 6 cp) = 100%
-    // - Loss 15-25 cp (HUMAN) menghasilkan skor ~87-89% di Chessis
-    // - Loss 30-45 cp (ALT HUMAN) menghasilkan skor ~84-86% di Chessis
-    // - Posisi sudah kalah/menang telak (>900 cp) tidak memicu penalti harmonik palsu
     function exactWinPctFloat(cp) {
       var clamped = Math.max(-900, Math.min(900, cp));
       return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
     }
 
-     // 1. Kalibrasi Akurasi 1:1 dengan Chessis (98.2% -> 95.1%, 89.6% -> 85.7%)
     function moveEvalsToChessisCaps(topCp, moveCp) {
       var cappedTop = Math.max(-850, Math.min(850, topCp));
       var cappedMove = Math.max(-850, Math.min(850, moveCp));
@@ -1149,11 +1141,11 @@
       var winAfter = exactWinPctFloat(cappedMove);
       var winLoss = Math.max(0, winBefore - winAfter);
 
-      // Langkah terbaik sekalipun di Chessis tetap memiliki kurva alami (~96-99%)
       var effWinLoss = (winLoss * 1.18) + (cpDiff * 0.036);
       var acc = 101.2 * Math.exp(-0.0445 * effWinLoss) - 1.2;
       return Math.max(12, Math.min(99.5, acc));
     }
+
     function isChessisBrilliant(pos, cand, cpLossFromBest, secondBestGap, moveIndex) {
       if (cand.isFallback) return false;
       if (moveIndex < 10) return false;
@@ -1179,28 +1171,6 @@
       return hashFenRoll(pos.fen(), 77) < 0.25;
     }
 
-    function isSafeHumanMove(pos, cand, trueTopCp, maxAllowedCpLoss) {
-      var loss = trueTopCp - cand.cp;
-      if (loss > maxAllowedCpLoss) return false;
-      // Tidak pernah membuang keunggulan menang atau membalikkan posisi imbang jadi kalah
-      if (trueTopCp >= 120 && cand.cp < 85) return false;
-      if (trueTopCp >= -25 && trueTopCp < 120 && cand.cp < -45) return false;
-      if (trueTopCp < -25 && loss > 22) return false;
-
-      var m = cand.moveObj;
-      var myColor = pos.turn;
-      var opp = myColor === 'w' ? 'b' : 'w';
-      var next = pos.clone();
-      next.applyMoveRaw(m);
-
-      // Jangan taruh perwira di petak yang diserang lawan tanpa kompensasi
-      if (!m.captured && (m.piece === 'q' || m.piece === 'r' || m.piece === 'b' || m.piece === 'n')) {
-        if (next.isSquareAttacked(m.to.r, m.to.c, opp) && loss > 10) return false;
-      }
-      return true;
-    }
-
-    // 2. HUMAN = 87-89% murni (Win% drop 2.0% - 4.8%, TANPA blunder/mistake!)
     function buildThreeTierSuggestions(pos, sortedCands, recentMoves, seenFens, snapshotIndex) {
       var bestCand = sortedCands[0];
       if (!bestCand) return [];
@@ -1216,7 +1186,6 @@
         return [bestCand];
       }
 
-      // Hitung rata-rata akurasi pemain sejauh ini agar HUMAN otomatis menjaga angka 87-89%
       var turnColor = pos.turn;
       var scoresSoFar = [];
       for (var i = 1; i <= snapshotIndex; i++) {
@@ -1233,13 +1202,9 @@
       var isBehind = trueTopCp < -50;
       var roll = hashFenRoll(pos.fen(), 29);
 
-      // Target Win% Loss agar spam HUMAN mendarat tepat di 87-89% di Chessis (bukan 95%!)
-      // Jika akurasi saat ini masih > 89%, HUMAN ambil langkah sedikit lebih santai (winDrop 2.5% - 5.2%, tetap aman!)
-      // Jika akurasi sudah <= 88.5%, HUMAN ambil langkah lebih presisi (winDrop 0.8% - 2.6%)
       var minWinDrop = curAcc > 89.2 ? 2.2 : (curAcc < 87.5 ? 0.3 : (roll < 0.45 ? 0.8 : 2.0));
       var maxWinDrop = curAcc > 89.2 ? 5.4 : (curAcc < 87.5 ? 2.4 : 4.4);
 
-      // Filter keamanan mutlak: TIDAK PERNAH blunder/mistake (winDrop maksimal 5.8%, cpLoss maksimal 55 cp)
       var safePool = remaining.filter(function(c) {
         var cpLoss = trueTopCp - c.cp;
         if (cpLoss > 55) return false;
@@ -1249,7 +1214,6 @@
         var wDrop = Math.max(0, bestWinPct - exactWinPctFloat(c.cp));
         if (wDrop > 5.8) return false;
 
-        // Jangan menggantung perwira gratis
         var m = c.moveObj;
         var opp = pos.turn === 'w' ? 'b' : 'w';
         var next = pos.clone();
@@ -1276,8 +1240,11 @@
         humanCand = humanPool[0];
       }
 
-      // ALT HUMAN: target 84-86% (winDrop 3.8% - 7.5%, cpLoss <= 75 cp, tetap tanpa blunder parah)
-      var afterHuman = remaining.filter(function(c) { return !humanCand || c.uci !== humanCand.uci; });
+      // ALT HUMAN: wajib memiliki cp <= humanCand.cp agar kualitasnya selalu BEST >= HUMAN >= ALT HUMAN
+      var maxAltCp = humanCand ? humanCand.cp : trueTopCp;
+      var afterHuman = remaining.filter(function(c) {
+        return (!humanCand || c.uci !== humanCand.uci) && c.cp <= maxAltCp;
+      });
       var altPool = afterHuman.filter(function(c) {
         var cpLoss = trueTopCp - c.cp;
         var wDrop = Math.max(0, bestWinPct - exactWinPctFloat(c.cp));
