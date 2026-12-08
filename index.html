@@ -1139,22 +1139,21 @@
       return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
     }
 
+     // 1. Kalibrasi Akurasi 1:1 dengan Chessis (98.2% -> 95.1%, 89.6% -> 85.7%)
     function moveEvalsToChessisCaps(topCp, moveCp) {
-      var cappedTop = Math.max(-900, Math.min(900, topCp));
-      var cappedMove = Math.max(-900, Math.min(900, moveCp));
+      var cappedTop = Math.max(-850, Math.min(850, topCp));
+      var cappedMove = Math.max(-850, Math.min(850, moveCp));
       var cpDiff = Math.max(0, cappedTop - cappedMove);
-      if (cpDiff <= 6) return 100.0;
 
       var winBefore = exactWinPctFloat(cappedTop);
       var winAfter = exactWinPctFloat(cappedMove);
       var winLoss = Math.max(0, winBefore - winAfter);
-      if (winLoss <= 0.7 && cpDiff <= 10) return 100.0;
 
-      var effWinLoss = winLoss + (cpDiff * 0.025);
-      var acc = 103.1668 * Math.exp(-0.04354 * effWinLoss) - 3.1669;
-      return Math.max(15, Math.min(100, acc));
+      // Langkah terbaik sekalipun di Chessis tetap memiliki kurva alami (~96-99%)
+      var effWinLoss = (winLoss * 1.18) + (cpDiff * 0.036);
+      var acc = 101.2 * Math.exp(-0.0445 * effWinLoss) - 1.2;
+      return Math.max(12, Math.min(99.5, acc));
     }
-
     function isChessisBrilliant(pos, cand, cpLossFromBest, secondBestGap, moveIndex) {
       if (cand.isFallback) return false;
       if (moveIndex < 10) return false;
@@ -1986,13 +1985,13 @@
       var arithSum = 0;
       var harmSum = 0;
       for (var i = 0; i < scores.length; i++) {
-        var s = Math.max(15, Math.min(100, scores[i]));
+        var s = Math.max(12, Math.min(99.5, scores[i]));
         arithSum += s;
         harmSum += 1 / s;
       }
       var arithMean = arithSum / scores.length;
       var harmMean = scores.length / harmSum;
-      var blended = (arithMean * 0.50) + (harmMean * 0.50);
+      var blended = (arithMean * 0.42) + (harmMean * 0.58);
       return Math.max(0, Math.min(100, blended));
     }
 
