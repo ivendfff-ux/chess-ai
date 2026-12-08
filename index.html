@@ -302,8 +302,8 @@
 
     <div class="card target-lock-card">
       <div class="target-left">
-        <span class="target-label">Target Akurasi Presisi (0.0% Tolerance)</span>
-        <span id="targetStatusSub" class="target-sub">Sisimu: Putih (Terkunci 90.0–90.4% · Menang)</span>
+        <span class="target-label">Dual-Lock Presisi (Min 80% · CAPS2)</span>
+        <span id="targetStatusSub" class="target-sub">Sisimu: Putih (LOCK & ALT dikunci di 90.0%)</span>
       </div>
       <div class="target-controls">
         <div class="side-switch">
@@ -311,7 +311,7 @@
           <button id="btnSideB" onclick="setMySide('b')" class="side-btn">Hitam</button>
         </div>
         <div class="acc-input-wrap">
-          <input id="targetAccInput" type="number" min="60" max="99" step="1" value="90" onchange="updateLockedTargetAcc()" oninput="updateLockedTargetAcc()" class="acc-input" />
+          <input id="targetAccInput" type="number" min="80" max="99" step="1" value="90" onblur="enforceMinTargetAcc()" onchange="updateLockedTargetAcc()" oninput="updateLockedTargetAcc()" class="acc-input" />
           <span class="acc-suffix">%</span>
         </div>
       </div>
@@ -391,7 +391,7 @@
 
     <div class="card pv-card">
       <div class="pv-header">
-        <span id="pvHeaderMode">SISI KAMU · LOCK 90.0–90.4%</span>
+        <span id="pvHeaderMode">SISI KAMU · LOCK & ALT LOCK 90.0%</span>
         <span id="calcDepthInfo" style="color:#71717a">Siap</span>
       </div>
       <div id="pvList" style="display:flex;flex-direction:column;gap:5px"></div>
@@ -453,7 +453,7 @@
       great:      { symbol: '!',  label: 'Bagus Sekali', color: '#3b82f6', desc: 'Satu-satunya langkah akurat di situasi kritis.' },
       best:       { symbol: '*',  label: 'Terbaik',      color: '#22c55e', desc: 'Langkah terkuat pilihan utama SF19.' },
       good:       { symbol: 'v',  label: 'Bagus',        color: '#84cc16', desc: 'Langkah manusiawi solid & aman.' },
-      inaccuracy: { symbol: '?!', label: 'Tidak Akurat', color: '#eab308', desc: 'Sedikit menurunkan akurasi.' },
+      inaccuracy: { symbol: '?!', label: 'Tidak Akurat', color: '#eab308', desc: 'Sedikit menurunkan akurasi sesuai target lock.' },
       mistake:    { symbol: '?',  label: 'Kesalahan',    color: '#f97316', desc: 'Memberi peluang balik kepada lawan.' },
       blunder:    { symbol: '??', label: 'Blunder',      color: '#ef4444', desc: 'Kesalahan fatal menjatuhkan posisi.' }
     };
@@ -852,7 +852,7 @@
         if (msg.indexOf('uciok') !== -1 && !sfReady) {
           sfWorker = worker;
           sfWorker.onmessage = handleStockfishMessage;
-          sfWorker.postMessage('setoption name MultiPV value 10');
+          sfWorker.postMessage('setoption name MultiPV value 12');
           sfWorker.postMessage('setoption name Skill Level value 20');
           sfWorker.postMessage('setoption name Contempt value 10');
           sfWorker.postMessage('isready');
@@ -1179,28 +1179,27 @@
     }
 
     function exactWinPctFloat(cp) {
-      var clamped = Math.max(-900, Math.min(900, cp));
+      var clamped = Math.max(-1000, Math.min(1000, cp));
       return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
     }
 
-    // Kalibrasi CAPS ketat menyerupai Chess.com & Chessis (tidak melebih-lebihkan skor)
+    // Rumus CAPS2 Chess.com (Expected Points) + Chessis Hybrid agar sinkron di keduanya
     function moveEvalsToChessisCaps(topCp, moveCp, isBookOrMate) {
-      if (isBookOrMate) return 99.0;
+      if (isBookOrMate) return 100.0;
 
-      var cappedTop = Math.max(-750, Math.min(750, topCp));
-      var cappedMove = Math.max(-750, Math.min(750, moveCp));
-      var cpDiff = Math.max(0, cappedTop - cappedMove);
+      var cpDiff = Math.max(0, topCp - moveCp);
+      if (cpDiff <= 2) return 100.0;
 
-      if (topCp >= 650 && moveCp >= 550) return 98.5;
-      if (cpDiff <= 3) return 98.2;
-
-      var winBefore = exactWinPctFloat(cappedTop);
-      var winAfter = exactWinPctFloat(cappedMove);
+      var winBefore = exactWinPctFloat(topCp);
+      var winAfter = exactWinPctFloat(moveCp);
       var winLoss = Math.max(0, winBefore - winAfter);
 
-      var effWinLoss = (winLoss * 1.18) + (cpDiff * 0.042);
-      var acc = 100.2 * Math.exp(-0.0465 * effWinLoss) - 1.2;
-      return Math.max(15, Math.min(99.0, acc));
+      // Kurva resmi Chess.com CAPS2: 103.1668 * exp(-0.04354 * winLoss) - 3.1669
+      // Digabung koreksi cpDiff ringan saat posisi sudah menang jauh (agar sama dengan Chessis)
+      var chessComCaps = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669;
+      var cpPenalty = topCp > 250 ? Math.min(8.5, cpDiff * 0.032) : 0;
+      var acc = chessComCaps - cpPenalty;
+      return Math.max(10, Math.min(100.0, acc));
     }
 
     function calcChessisBlendedAccuracy(scores) {
@@ -1208,13 +1207,14 @@
       var arithSum = 0;
       var harmSum = 0;
       for (var i = 0; i < scores.length; i++) {
-        var s = Math.max(15, Math.min(99.0, scores[i]));
+        var s = Math.max(10, Math.min(100.0, scores[i]));
         arithSum += s;
         harmSum += 1 / s;
       }
       var arithMean = arithSum / scores.length;
       var harmMean = scores.length / harmSum;
-      var blended = (arithMean * 0.50) + (harmMean * 0.50);
+      // Pembobotan seimbang antara Chess.com (55% arithmetic) dan Chessis (45% harmonic)
+      var blended = (arithMean * 0.55) + (harmMean * 0.45);
       return Math.max(0, Math.min(100, blended));
     }
 
@@ -1243,13 +1243,16 @@
       return hashFenRoll(pos.fen(), 77) < 0.25;
     }
 
+    // Filter keamanan kemenangan: jangan sampai membuang keunggulan menang atau blunder fatal
     function isWinningSafeCandidate(pos, c, trueTopCp, bestWinPct, maxCpLoss, maxWinDrop) {
       var cpLoss = trueTopCp - c.cp;
       if (cpLoss > maxCpLoss) return false;
 
-      if (trueTopCp >= 115 && c.cp < 80) return false;
-      if (trueTopCp >= -25 && trueTopCp < 115 && c.cp < -45) return false;
-      if (trueTopCp < -25 && cpLoss > 20) return false;
+      // Jangan sampai berubah dari menang menjadi seri/kalah
+      if (trueTopCp >= 220 && c.cp < 125) return false;
+      if (trueTopCp >= 110 && trueTopCp < 220 && c.cp < 65) return false;
+      if (trueTopCp >= -25 && trueTopCp < 110 && c.cp < -50) return false;
+      if (trueTopCp < -25 && cpLoss > 24) return false;
 
       var wDrop = Math.max(0, bestWinPct - exactWinPctFloat(c.cp));
       if (wDrop > maxWinDrop) return false;
@@ -1258,13 +1261,14 @@
       var opp = pos.turn === 'w' ? 'b' : 'w';
       var next = pos.clone();
       next.applyMoveRaw(m);
+      // Hindari menggantung perwira gratis tanpa kompensasi
       if (!m.captured && (m.piece === 'q' || m.piece === 'r' || m.piece === 'b' || m.piece === 'n')) {
-        if (next.isSquareAttacked(m.to.r, m.to.c, opp) && cpLoss > 16) return false;
+        if (next.isSquareAttacked(m.to.r, m.to.c, opp) && cpLoss > 25) return false;
       }
       return true;
     }
 
-    // MODE 1: SISI KAMU -> PROJECTION LOCK (Toleransi 0.0% - +0.4%, dikunci langsung ke proyeksi hasil akhir)
+    // MODE 1: SISI KAMU -> DUAL-LOCK (LOCK & ALT LOCK saling bekerja sama mengunci target)
     function buildUserLockedSuggestions(pos, sortedCands, recentMoves, seenFens, snapshotIndex) {
       var bestCand = sortedCands[0];
       if (!bestCand) return [];
@@ -1272,7 +1276,7 @@
       var trueTopCp = bestCand.cp;
       var bestWinPct = exactWinPctFloat(trueTopCp);
       var secondGap = sortedCands.length > 1 ? (trueTopCp - sortedCands[1].cp) : 200;
-      var isMateBest = bestCand.mate !== null && bestCand.mate > 0;
+      var isMateInOne = bestCand.mate !== null && bestCand.mate === 1;
 
       // Kumpulkan skor CAPS kamu yang sudah terjadi sejauh ini
       var scoresSoFar = [];
@@ -1285,57 +1289,55 @@
         }
       }
 
-      var target = lockedTargetAcc;
-      // Sasaran presisi: target + 0.15% (misal input 90 -> sasaran 90.15%, tidak pernah 92-94%)
-      var exactGoal = target + 0.15;
+      var target = Math.max(80, lockedTargetAcc);
+      var exactGoal = target;
 
-      // Wajib top move hanya jika mate atau posisi kritis sekali (gap >= 110 cp)
-      var isForcedCritical = (secondGap >= 110) || isMateBest;
-      var isBehind = trueTopCp < -35;
-
-      if (isForcedCritical || sortedCands.length === 1) {
+      // Hanya wajib 1 langkah jika sekakmat dalam 1 langkah atau hanya ada 1 langkah legal
+      if (isMateInOne || sortedCands.length === 1) {
         bestCand.tier = 'LOCK ' + target + '%';
-        bestCand.capsScore = moveEvalsToChessisCaps(trueTopCp, bestCand.cp, isMateBest);
+        bestCand.capsScore = moveEvalsToChessisCaps(trueTopCp, bestCand.cp, isMateInOne);
         bestCand.isBrilliant = isChessisBrilliant(pos, bestCand, 0, secondGap, snapshotIndex);
 
-        var out = [bestCand];
+        var singleOut = [bestCand];
         if (sortedCands.length > 1) {
-          var secondSafe = sortedCands.slice(1).filter(function(c) {
-            return isWinningSafeCandidate(pos, c, trueTopCp, bestWinPct, 36, 4.2);
-          });
-          if (secondSafe.length > 0) {
-            var alt2 = secondSafe[0];
-            alt2.tier = 'ALT LOCK';
-            alt2.capsScore = moveEvalsToChessisCaps(trueTopCp, alt2.cp, false);
-            alt2.isBrilliant = false;
-            out.push(alt2);
-          }
+          var altMate = sortedCands[1];
+          altMate.tier = 'ALT LOCK ' + target + '%';
+          altMate.capsScore = moveEvalsToChessisCaps(trueTopCp, altMate.cp, false);
+          altMate.isBrilliant = false;
+          singleOut.push(altMate);
         }
-        return out;
+        return singleOut;
       }
 
-      // Pool kandidat aman yang tetap menjaga kemenangan
-      var maxCpAllowance = target >= 93 ? 32 : (target >= 88 ? 58 : 75);
-      var maxWinAllowance = target >= 93 ? 3.8 : (target >= 88 ? 6.4 : 8.2);
+      // Perlebar allowance saat unggul jauh agar rem bisa menurunkan akurasi dari 96% ke 80-90% tanpa kalah
+      var surplusCp = Math.max(0, trueTopCp - 150);
+      var maxCpAllowance = (target <= 83 ? 115 : (target <= 88 ? 85 : 65)) + Math.min(110, Math.round(surplusCp * 0.35));
+      var maxWinAllowance = target <= 83 ? 12.5 : (target <= 88 ? 9.5 : 7.5);
 
       var safePool = sortedCands.filter(function(c) {
         return isWinningSafeCandidate(pos, c, trueTopCp, bestWinPct, maxCpAllowance, maxWinAllowance);
       });
       if (safePool.length === 0) safePool = [bestCand];
 
-      // Hitung proyeksi akurasi match SETELAH kandidat ini dimainkan (tanpa bonus 99.4% opening!)
+      var isBehind = trueTopCp < -35;
+
+      // Evaluasi proyeksi akurasi match SETELAH kandidat dimainkan
       var scoredPool = safePool.map(function(c) {
         var rawCaps = moveEvalsToChessisCaps(trueTopCp, c.cp, false);
         var projectedMatchAcc = calcChessisBlendedAccuracy(scoresSoFar.concat([rawCaps]));
         var distFromGoal = Math.abs(projectedMatchAcc - exactGoal);
-        // Penalti ekstra jika proyeksi melewati target + 0.45% (mencegah bablas ke 91-94%)
-        var overshootPenalty = projectedMatchAcc > (target + 0.45) ? (projectedMatchAcc - (target + 0.45)) * 4.5 : 0;
-        var nat = isBehind ? getCounterAttackBias(pos, c.moveObj, trueTopCp) * 0.02 : scoreHumanNaturalness(pos, c.moveObj, recentMoves, seenFens) * 0.012;
+        // Penalti berat jika proyeksi melewati target + 0.3% (mencegah melenceng ke 92-96%)
+        var overshootPenalty = projectedMatchAcc > (target + 0.3) ? (projectedMatchAcc - (target + 0.3)) * 6.0 : 0;
+        var undershootPenalty = projectedMatchAcc < (target - 0.5) ? ((target - 0.5) - projectedMatchAcc) * 3.5 : 0;
+        var nat = isBehind
+          ? getCounterAttackBias(pos, c.moveObj, trueTopCp) * 0.015
+          : scoreHumanNaturalness(pos, c.moveObj, recentMoves, seenFens) * 0.008;
+
         return {
           cand: c,
           rawCaps: rawCaps,
           projectedMatchAcc: projectedMatchAcc,
-          rankScore: -(distFromGoal + overshootPenalty) + nat
+          rankScore: -(distFromGoal + overshootPenalty + undershootPenalty) + nat
         };
       });
 
@@ -1350,10 +1352,22 @@
       primaryLock.isBrilliant = isChessisBrilliant(pos, primaryLock, pLoss, secondGap, snapshotIndex);
       result.push(primaryLock);
 
+      // ALT LOCK: selalu bekerja sama dengan LOCK untuk mengunci target yang sama
+      var altItem = null;
       if (scoredPool.length > 1) {
-        var altItem = scoredPool[1];
+        altItem = scoredPool[1];
+      } else if (sortedCands.length > 1) {
+        // Jika safePool hanya 1, ambil kandidat kedua terbaik yang paling tidak merusak posisi
+        var backupCand = sortedCands[1];
+        altItem = {
+          cand: backupCand,
+          rawCaps: moveEvalsToChessisCaps(trueTopCp, backupCand.cp, false)
+        };
+      }
+
+      if (altItem) {
         var altLock = altItem.cand;
-        altLock.tier = 'ALT LOCK';
+        altLock.tier = 'ALT LOCK ' + target + '%';
         altLock.capsScore = altItem.rawCaps;
         altLock.isBrilliant = false;
         result.push(altLock);
@@ -1502,11 +1516,33 @@
       triggerLockedAnalysis();
     }
 
-    function updateLockedTargetAcc() {
+    function enforceMinTargetAcc() {
       var input = document.getElementById('targetAccInput');
       var parsed = parseInt(input.value, 10);
+      if (isNaN(parsed) || parsed < 80) {
+        parsed = 80;
+      } else if (parsed > 99) {
+        parsed = 99;
+      }
+      input.value = parsed;
+      lockedTargetAcc = parsed;
+      syncTargetLabels();
+      historyStack[historyIndex].lockedResult = null;
+      triggerLockedAnalysis();
+    }
+
+    function updateLockedTargetAcc() {
+      var input = document.getElementById('targetAccInput');
+      var raw = input.value.trim();
+      if (raw === '') return;
+      var parsed = parseInt(raw, 10);
       if (isNaN(parsed)) return;
-      lockedTargetAcc = Math.max(60, Math.min(99, parsed));
+      // Jika mengetik 2 digit dan di bawah 80 (misal 75 atau 60), langsung ralat otomatis ke 80
+      if (raw.length >= 2 && parsed < 80) {
+        parsed = 80;
+        input.value = 80;
+      }
+      lockedTargetAcc = Math.max(80, Math.min(99, parsed));
       syncTargetLabels();
       historyStack[historyIndex].lockedResult = null;
       triggerLockedAnalysis();
@@ -1514,9 +1550,8 @@
 
     function syncTargetLabels() {
       var sideName = mySide === 'w' ? 'Putih' : 'Hitam';
-      var ceilStr = Math.min(99.4, lockedTargetAcc + 0.4).toFixed(1);
       document.getElementById('headerAccBadge').textContent = 'SF19 · LOCK ' + lockedTargetAcc + '%';
-      document.getElementById('targetStatusSub').textContent = 'Sisimu: ' + sideName + ' (Terkunci ' + lockedTargetAcc.toFixed(1) + '–' + ceilStr + '% · Menang)';
+      document.getElementById('targetStatusSub').textContent = 'Sisimu: ' + sideName + ' (LOCK & ALT dikunci di ' + lockedTargetAcc.toFixed(1) + '%)';
     }
 
     function cpToWinPercentage(cp) {
@@ -1820,7 +1855,7 @@
       }
 
       if (isBook && playedCaps === undefined && moverColor !== mySide) {
-        playedCaps = 99.0;
+        playedCaps = 100.0;
         lockedClass = 'best';
       }
 
@@ -1855,7 +1890,7 @@
         cur.evalWhiteCp = isMate ? (game.turn === 'w' ? -15000 : 15000) : 0;
         cur.whiteWin = isMate ? (game.turn === 'w' ? 0 : 100) : 50;
         if (isMate && cur.move) {
-          cur.playedCaps = 99.0;
+          cur.playedCaps = 100.0;
           cur.classification = 'best';
         }
         infoEl.textContent = isMate ? 'Sekakmat!' : 'Remis';
@@ -1904,6 +1939,21 @@
           }
         }
 
+        // Pastikan minimal ada 2 kandidat jika langkah legal >= 2 agar ALT LOCK selalu tersedia
+        if (topCandidates.length < 2 && legal.length >= 2) {
+          for (var k = 0; k < legal.length; k++) {
+            var lm = legal[k];
+            if (!topCandidates.some(function(x) { return x.uci === lm.uci; })) {
+              if (!lm.san) lm.san = game.buildSan(lm, legal);
+              var nextProbe = game.clone();
+              nextProbe.applyMoveRaw(lm);
+              var estCp = -evaluateStatic(nextProbe);
+              topCandidates.push({ uci: lm.uci, moveObj: lm, cp: estCp, mate: null, depth: 2, pvUci: [lm.uci], isFallback: true });
+              if (topCandidates.length >= 4) break;
+            }
+          }
+        }
+
         if (topCandidates.length === 0 && legal.length > 0) {
           var firstM = legal[0];
           if (!firstM.san) firstM.san = game.buildSan(firstM, legal);
@@ -1935,7 +1985,7 @@
             cand.preClass = 'brilliant';
           } else if (cpDrop <= 8) {
             cand.preClass = (topCandidates.length > 1 && (trueTopEngineCp - topCandidates[1].cp) > 150) ? 'great' : 'best';
-          } else if (cpDrop <= 32) {
+          } else if (cpDrop <= 35) {
             cand.preClass = 'good';
           } else {
             cand.preClass = 'inaccuracy';
@@ -1980,7 +2030,7 @@
           humanCaps: isMyTurn
             ? (topOptions[0] ? topOptions[0].capsScore : lockedTargetAcc)
             : (topOptions[1] ? topOptions[1].capsScore : (topOptions[0] ? topOptions[0].capsScore : 88.5)),
-          altCaps: topOptions[2] ? topOptions[2].capsScore : 85.0,
+          altCaps: topOptions[1] ? topOptions[1].capsScore : 85.0,
           depth: actualDepth
         };
         infoEl.textContent = (usedFallback ? 'Lite D' : 'SF19 D') + actualDepth;
@@ -2090,6 +2140,7 @@
     function getTierColor(tier, isBrilliant) {
       if (isBrilliant) return '#06b6d4';
       if (tier.indexOf('LOCK') === 0) return '#10b981';
+      if (tier.indexOf('ALT LOCK') === 0) return '#3b82f6';
       if (tier.indexOf('BEST') === 0) return '#22c55e';
       if (tier === 'HUMAN') return '#3b82f6';
       return '#a855f7';
@@ -2108,7 +2159,7 @@
         var isMate = item.mate !== null && item.mate > 0;
         var baseColor = getTierColor(item.tier, item.isBrilliant);
         var prefix = item.isBrilliant ? ('!! ' + item.tier) : item.tier;
-        var lbl = isMate ? ('MATE IN ' + item.mate) : (prefix + ' ' + item.sideWin + '%');
+        var lbl = isMate ? ('MATE IN ' + item.mate) : (prefix + ' · ' + item.sideWin + '%');
         arrows.push({ moveObj: item.moveObj, color: baseColor, label: lbl, dashed: false, rank: i + 1 });
       });
 
@@ -2283,10 +2334,9 @@
       var headerModeEl = document.getElementById('pvHeaderMode');
       var cur = historyStack[historyIndex];
       var isMyTurn = game.turn === mySide;
-      var ceilStr = Math.min(99.4, lockedTargetAcc + 0.4).toFixed(1);
 
       headerModeEl.textContent = isMyTurn
-        ? ('SISI KAMU · LOCK ' + lockedTargetAcc.toFixed(1) + '–' + ceilStr + '%')
+        ? ('SISI KAMU · LOCK & ALT LOCK ' + lockedTargetAcc.toFixed(1) + '%')
         : 'SISI MUSUH · 4 OPSI (BEST | HUMAN | ALT | BLUNDER)';
 
       if (!cur.lockedResult) {
@@ -2308,7 +2358,7 @@
         var badgeStyle = 'background:rgba(16,185,129,0.18);color:#6ee7b7;border:1px solid rgba(16,185,129,0.35)';
         if (item.isBrilliant) {
           badgeStyle = 'background:rgba(6,182,212,0.22);color:#67e8f9;border:1px solid rgba(6,182,212,0.45)';
-        } else if (item.tier === 'HUMAN') {
+        } else if (item.tier === 'HUMAN' || item.tier.indexOf('ALT LOCK') === 0) {
           badgeStyle = 'background:rgba(59,130,246,0.2);color:#93c5fd;border:1px solid rgba(59,130,246,0.35)';
         } else if (item.tier.indexOf('ALT') === 0) {
           badgeStyle = 'background:rgba(168,85,247,0.2);color:#d8b4fe;border:1px solid rgba(168,85,247,0.35)';
