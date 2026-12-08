@@ -264,7 +264,7 @@
         </div>
       </div>
       <div class="controls-right">
-        <button id="styleToggleBtn" onclick="togglePlayStyle()" class="style-btn">Human 88%</button>
+        <button id="styleToggleBtn" onclick="togglePlayStyle()" class="style-btn">Smart Hum</button>
         <div class="time-group">
           <button onclick="setThinkTime(1000)" id="time-1000" class="time-btn">1s</button>
           <button onclick="setThinkTime(2000)" id="time-2000" class="time-btn active">2s</button>
@@ -885,7 +885,7 @@
                 sfWorker.postMessage('setoption name Contempt value 10');
                 sfWorker.postMessage('isready');
                 sfReady = true;
-                statusEl.textContent = 'Stockfish 20 + Human Lock Aktif';
+                statusEl.textContent = 'Stockfish 20 + Smart Human Lock';
                 historyStack[historyIndex].lockedResult = null;
                 triggerLockedAnalysis();
               }
@@ -1145,11 +1145,11 @@
       return Math.max(0, Math.min(100, acc));
     }
 
-    // Cek apakah langkah merupakan taktik Brilian (!!) — pengorbanan / langkah tajam tunggal (jarang & selektif)
+    // Deteksi Brilian (!!): pengorbanan atau langkah taktis tajam tunggal (tetap tersedia di BEST & HUMAN, tapi tidak diobral)
     function isSelectiveBrilliant(pos, cand, cpLossFromBest, secondBestGap, moveIndex) {
-      if (moveIndex < 6) return false; // Hindari brilliant di 3 langkah pembukaan awal
-      if (cpLossFromBest > 18) return false;
-      if (cand.cp < 85) return false; // Harus menghasilkan keunggulan nyata
+      if (moveIndex < 6) return false;
+      if (cpLossFromBest > 22) return false;
+      if (cand.cp < 75) return false;
 
       var m = cand.moveObj;
       if (m.piece === 'p' || m.piece === 'k') return false;
@@ -1161,72 +1161,90 @@
       var myVal = PIECE_VALUES[m.piece] || 0;
       var capVal = m.captured ? (PIECE_VALUES[m.captured] || 0) : 0;
 
-      // Pengorbanan perwira ke petak yang dijaga lawan namun tetap unggul secara taktik
-      var isSacrifice = targetAttacked && (myVal > capVal + 100);
-      if (!isSacrifice) return false;
+      // Kriteria 1: Pengorbanan perwira ke petak yang dijaga lawan namun tetap unggul secara taktik
+      var isSacrifice = targetAttacked && (myVal > capVal + 90);
+      // Kriteria 2: Langkah taktis tajam (skak atau ancaman besar) yang jauh lebih kuat dari opsi lain (>115 cp gap)
+      var isSharpTactic = (m.givesCheck || m.captured) && secondBestGap >= 115;
 
-      // Pastikan langkah berikutnya tidak langsung blunder dan gap cukup tajam (>75 cp)
-      if (secondBestGap < 75) return false;
+      if (!isSacrifice && !isSharpTactic) return false;
+      if (secondBestGap < 65) return false;
 
-      // Filter frekuensi agar tidak terlalu sering muncul (~35% dari kandidat sacrifice yang lolos syarat ketat)
-      return hashFenRoll(pos.fen(), 77) < 0.35;
+      // Jaga frekuensi agar realistis & eksklusif (~38% dari momen taktis/pengorbanan valid)
+      return hashFenRoll(pos.fen(), 77) < 0.38;
     }
 
-    // Validasi keamanan agar HUMAN dan ALT HUMAN tidak pernah menyarankan blunder konyol
+    // Filter keamanan ketat: memastikan HUMAN dan ALT HUMAN tidak pernah menyarankan blunder konyol
     function isSafeHumanMove(pos, cand, trueTopCp, maxAllowedCpLoss) {
       var loss = trueTopCp - cand.cp;
       if (loss > maxAllowedCpLoss) return false;
+      if (trueTopCp >= -20 && cand.cp < -85) return false;
+      if (trueTopCp < -20 && loss > 50) return false;
 
-      // Jangan biarkan posisi yang tadinya unggul/imbang jatuh menjadi kalah (-95 cp)
-      if (trueTopCp >= -20 && cand.cp < -95) return false;
-
-      // Jika sudah tertinggal, jangan kehilangan lebih dari 55 cp tambahan
-      if (trueTopCp < -20 && loss > 55) return false;
-
-      // Cek apakah menteri atau benteng ditaruh gratis di petak terancam tanpa kompensasi
       var m = cand.moveObj;
       var opp = pos.turn === 'w' ? 'b' : 'w';
       var next = pos.clone();
       next.applyMoveRaw(m);
       if (!m.captured && (m.piece === 'q' || m.piece === 'r')) {
-        if (next.isSquareAttacked(m.to.r, m.to.c, opp) && loss > 25) return false;
+        if (next.isSquareAttacked(m.to.r, m.to.c, opp) && loss > 22) return false;
       }
       return true;
     }
 
-    // Memilih 3 jalur berurutan:
+    // Context-Aware 3-Tier Builder:
     // 1. BEST (90%+ CAPS)
-    // 2. HUMAN (Lock 87-89% CAPS, anti-blunder)
-    // 3. ALT HUMAN (Lock 84-86% CAPS, variasi aman)
+    // 2. HUMAN (Lock 87-89% CAPS; ambil peluang tajam saat taktis, seimbangkan saat posisi tenang)
+    // 3. ALT HUMAN (Lock 84-86% CAPS; variasi aman tanpa blunder)
     function buildThreeTierSuggestions(pos, sortedCands, recentMoves, seenFens, snapshotIndex) {
       var bestCand = sortedCands[0];
       var trueTopCp = bestCand.cp;
       var secondGap = sortedCands.length > 1 ? (trueTopCp - sortedCands[1].cp) : 200;
 
-      // Hitung running average CAPS untuk HUMAN (87-89%) dan ALT HUMAN (84-86%)
+      // Deteksi apakah ada peluang taktis / momentum kemenangan di posisi ini
+      var hasTacticalOpportunity = (secondGap >= 55) || (bestCand.mate !== null && bestCand.mate > 0) || (trueTopCp >= 110 && secondGap >= 35);
+
+      // Hitung running average dari kombinasi langkah aktual yang sudah dimainkan user + saran HUMAN
       var turnColor = pos.turn;
-      var humSum = 0, humN = 0, altSum = 0, altN = 0;
+      var blendedSum = 0, blendedN = 0, altSum = 0, altN = 0;
       for (var i = 0; i < snapshotIndex; i++) {
         var h = historyStack[i];
+        var nextH = historyStack[i + 1];
         if (h && h.lockedResult && h.fen.split(' ')[1] === turnColor) {
-          if (h.lockedResult.humanCaps !== undefined) { humSum += h.lockedResult.humanCaps; humN++; }
+          // Gunakan CAPS dari langkah aktual yang dimainkan pada giliran itu jika tersedia
+          var actualCaps = (nextH && nextH.playedCaps !== undefined) ? nextH.playedCaps : h.lockedResult.humanCaps;
+          if (actualCaps !== undefined) { blendedSum += actualCaps; blendedN++; }
           if (h.lockedResult.altCaps !== undefined) { altSum += h.lockedResult.altCaps; altN++; }
         }
       }
-      var humAvg = humN > 0 ? (humSum / humN) : 88.2;
+      var currentAvg = blendedN > 0 ? (blendedSum / blendedN) : 88.3;
       var altAvg = altN > 0 ? (altSum / altN) : 85.2;
 
       var remaining = sortedCands.slice(1);
       var isBehind = trueTopCp < -50;
+      var roll = hashFenRoll(pos.fen(), 19);
 
-      // --- PILIH HUMAN (Target 87.5% - 89.0% CAPS) ---
-      var humMinLoss = 14, humMaxLoss = 44;
-      if (humAvg > 89.0) { humMinLoss = 24; humMaxLoss = 52; }
-      else if (humAvg < 87.3) { humMinLoss = 4; humMaxLoss = 26; }
-
+      // --- 1. PILIH HUMAN (Terkunci dinamis di 87.5% - 89.0%, tidak buang peluang) ---
       var safeForHuman = remaining.filter(function(c) {
-        return isSafeHumanMove(pos, c, trueTopCp, 55);
+        return isSafeHumanMove(pos, c, trueTopCp, 52);
       });
+
+      var humMinLoss = 6, humMaxLoss = 36;
+      if (hasTacticalOpportunity) {
+        // Ada peluang emas -> izinkan HUMAN ambil opsi kedua terkuat (0-20 cp) agar tidak buang peluang
+        humMinLoss = 0;
+        humMaxLoss = 22;
+      } else if (currentAvg > 89.0) {
+        // Rata-rata mulai naik di atas 89% (misal habis pakai BEST) -> seimbangkan di posisi tenang
+        humMinLoss = 20;
+        humMaxLoss = 46;
+      } else if (currentAvg < 87.5) {
+        // Rata-rata mendekati batas bawah 87% -> rapatkan ke opsi paling akurat agar tidak nyangkut di 87%
+        humMinLoss = 0;
+        humMaxLoss = 18;
+      } else {
+        // Zona ideal (87.5% - 89.0%) -> variasi natural antara opsi dekat top dan opsi solid
+        if (roll < 0.45) { humMinLoss = 4; humMaxLoss = 22; }
+        else { humMinLoss = 16; humMaxLoss = 38; }
+      }
 
       var humanPool = safeForHuman.filter(function(c) {
         var l = trueTopCp - c.cp;
@@ -1244,17 +1262,17 @@
         humanCand = humanPool[0];
       }
 
-      // --- PILIH ALT HUMAN (Target 84.0% - 86.2% CAPS) ---
+      // --- 2. PILIH ALT HUMAN (Terkunci di 84.0% - 86.2% CAPS, variasi aman) ---
       var afterHuman = remaining.filter(function(c) {
         return !humanCand || c.uci !== humanCand.uci;
       });
 
-      var altMinLoss = 30, altMaxLoss = 68;
-      if (altAvg > 86.2) { altMinLoss = 42; altMaxLoss = 72; }
-      else if (altAvg < 84.0) { altMinLoss = 16; altMaxLoss = 45; }
+      var altMinLoss = 28, altMaxLoss = 64;
+      if (altAvg > 86.2) { altMinLoss = 40; altMaxLoss = 68; }
+      else if (altAvg < 84.2) { altMinLoss = 16; altMaxLoss = 42; }
 
       var safeForAlt = afterHuman.filter(function(c) {
-        return isSafeHumanMove(pos, c, trueTopCp, 72);
+        return isSafeHumanMove(pos, c, trueTopCp, 68);
       });
 
       var altPool = safeForAlt.filter(function(c) {
@@ -1339,7 +1357,7 @@
     function togglePlayStyle() {
       humanGmMode = !humanGmMode;
       var btn = document.getElementById('styleToggleBtn');
-      btn.textContent = humanGmMode ? 'Human 88%' : 'Pure SF';
+      btn.textContent = humanGmMode ? 'Smart Hum' : 'Pure SF';
       btn.className = humanGmMode ? 'style-btn' : 'style-btn pure';
       renderAll();
     }
@@ -1513,19 +1531,31 @@
       legalTargets = [];
 
       var lockedClass = null;
+      var playedCaps = undefined;
       if (prevEntry.lockedResult) {
         var matched = null;
         for (var i = 0; i < prevEntry.lockedResult.top3.length; i++) {
           if (prevEntry.lockedResult.top3[i].uci === moved.uci) { matched = prevEntry.lockedResult.top3[i]; break; }
         }
-        if (matched && matched.preClass) lockedClass = matched.preClass;
-        else if (prevEntry.lockedResult.humanBlunder && prevEntry.lockedResult.humanBlunder.uci === moved.uci) {
+        if (matched) {
+          if (matched.preClass) lockedClass = matched.preClass;
+          if (matched.capsScore !== undefined) playedCaps = matched.capsScore;
+        } else if (prevEntry.lockedResult.humanBlunder && prevEntry.lockedResult.humanBlunder.uci === moved.uci) {
           lockedClass = prevEntry.lockedResult.humanBlunder.drop > 18 ? 'blunder' : 'mistake';
+          playedCaps = 45;
         }
       }
 
       historyStack = historyStack.slice(0, historyIndex + 1);
-      historyStack.push({ fen: game.fen(), move: moved, classification: lockedClass || 'best', evalWhiteCp: prevEntry.evalWhiteCp, whiteWin: prevEntry.whiteWin, lockedResult: null });
+      historyStack.push({
+        fen: game.fen(),
+        move: moved,
+        classification: lockedClass || 'best',
+        playedCaps: playedCaps,
+        evalWhiteCp: prevEntry.evalWhiteCp,
+        whiteWin: prevEntry.whiteWin,
+        lockedResult: null
+      });
       historyIndex = historyStack.length - 1;
 
       renderAll();
@@ -1629,7 +1659,7 @@
           top3: top3,
           humanBlunder: humanBlunder,
           bestCaps: top3[0] ? top3[0].capsScore : 98,
-          humanCaps: top3[1] ? top3[1].capsScore : 88.2,
+          humanCaps: top3[1] ? top3[1].capsScore : 88.3,
           altCaps: top3[2] ? top3[2].capsScore : 85.2,
           depth: top3[0] ? top3[0].depth : 14
         };
@@ -1881,14 +1911,16 @@
 
       for (var i = 0; i <= historyIndex; i++) {
         var h = historyStack[i];
+        var nextH = historyStack[i + 1];
         if (i >= 1) {
           var c = h.classification || 'best';
           if (i % 2 === 1) wCounts[c]++; else bCounts[c]++;
         }
         if (h.lockedResult && h.lockedResult.humanCaps !== undefined) {
           var t = h.fen.split(' ')[1];
-          if (t === 'w') { wHumSum += h.lockedResult.humanCaps; wHumN++; }
-          else { bHumSum += h.lockedResult.humanCaps; bHumN++; }
+          var capsVal = (nextH && nextH.playedCaps !== undefined) ? nextH.playedCaps : h.lockedResult.humanCaps;
+          if (t === 'w') { wHumSum += capsVal; wHumN++; }
+          else { bHumSum += capsVal; bHumN++; }
         }
       }
 
@@ -1920,8 +1952,8 @@
       var humanBlunder = cur.lockedResult.humanBlunder;
 
       var tierBadgeMap = {
-        'BEST':      { color: '#22c55e', label: 'BEST (90%+)',      style: 'background:rgba(16,185,129,0.2);color:#6ee7b7;border:1px solid rgba(16,185,129,0.35)' },
-        'HUMAN':     { color: '#3b82f6', label: 'HUMAN (87-89%)',   style: 'background:rgba(59,130,246,0.2);color:#93c5fd;border:1px solid rgba(59,130,246,0.35)' },
+        'BEST':      { color: '#22c55e', label: 'BEST (90%+)',        style: 'background:rgba(16,185,129,0.2);color:#6ee7b7;border:1px solid rgba(16,185,129,0.35)' },
+        'HUMAN':     { color: '#3b82f6', label: 'HUMAN (87-89%)',     style: 'background:rgba(59,130,246,0.2);color:#93c5fd;border:1px solid rgba(59,130,246,0.35)' },
         'ALT HUMAN': { color: '#a855f7', label: 'ALT HUMAN (84-86%)', style: 'background:rgba(168,85,247,0.2);color:#d8b4fe;border:1px solid rgba(168,85,247,0.35)' }
       };
 
