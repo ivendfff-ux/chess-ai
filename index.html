@@ -859,7 +859,6 @@
 
     var sfWorker = null;
     var sfReady = false;
-    var sfEngineMode = 'Fallback';
     var sfSearchEpoch = 0;
     var sfActiveSearch = null;
 
@@ -870,7 +869,6 @@
         var msg = String(e.data || '');
         if (msg.indexOf('uciok') !== -1 && !sfReady) {
           sfWorker = worker;
-          sfEngineMode = labelName;
           sfWorker.onmessage = handleStockfishMessage;
           sfWorker.postMessage('setoption name MultiPV value 6');
           sfWorker.postMessage('setoption name Skill Level value 20');
@@ -892,21 +890,15 @@
       dotEl.className = 'status-dot ready';
       statusEl.textContent = 'Menghubungkan SF19 NNUE...';
 
-      // Prioritas 1: File lokal ./stockfish-19-lite-single.js + .wasm di repo GitHub kamu
       try {
         if (window.Worker) {
           var localWorker = new Worker('./stockfish-19-lite-single.js');
-          localWorker.onerror = function() {
-            tryCdnStockfish();
-          };
+          localWorker.onerror = function() { tryCdnStockfish(); };
           attachStockfishWorker(localWorker, 'SF19 NNUE Lokal');
-          setTimeout(function() {
-            if (!sfReady) tryCdnStockfish();
-          }, 2200);
+          setTimeout(function() { if (!sfReady) tryCdnStockfish(); }, 2200);
           return;
         }
       } catch (e) {}
-
       tryCdnStockfish();
     }
 
@@ -917,10 +909,9 @@
         { url: 'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js', name: 'Stockfish WASM' },
         { url: 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js', name: 'Stockfish Engine' }
       ];
-
       function attempt(idx) {
         if (sfReady || idx >= cdnUrls.length) {
-          if (!sfReady) statusEl.textContent = 'Mode Offline (Unggah stockfish-19-lite-single)';
+          if (!sfReady) statusEl.textContent = 'Mode Offline Ringan';
           return;
         }
         fetch(cdnUrls[idx].url)
@@ -1209,11 +1200,16 @@
       return hashFenRoll(pos.fen(), 77) < 0.45;
     }
 
+    // Pagar pengaman anti-blunder: mencegah kalah tapi mengizinkan langkah santai saat unggul
     function isSafeHumanMove(pos, cand, trueTopCp, maxAllowedCpLoss) {
       var loss = trueTopCp - cand.cp;
       if (loss > maxAllowedCpLoss) return false;
-      if (trueTopCp >= -20 && cand.cp < -80) return false;
-      if (trueTopCp < -20 && loss > 45) return false;
+      // Jangan membuang kemenangan jika unggul besar (+1.50 ke atas harus tetap >= +0.90)
+      if (trueTopCp >= 150 && cand.cp < 90) return false;
+      // Jangan membalikkan posisi imbang menjadi kalah
+      if (trueTopCp >= -20 && trueTopCp < 150 && cand.cp < -60) return false;
+      // Saat tertekan/kalah, jangan menambah kerugian > 55 cp
+      if (trueTopCp < -20 && loss > 55) return false;
 
       var m = cand.moveObj;
       var opp = pos.turn === 'w' ? 'b' : 'w';
@@ -1252,30 +1248,35 @@
           if (h.lockedResult.altCaps !== undefined) { altSum += h.lockedResult.altCaps; altN++; }
         }
       }
-      var currentAvg = blendedN > 0 ? (blendedSum / blendedN) : 88.2;
+      var currentAvg = blendedN > 0 ? (blendedSum / blendedN) : 88.0;
       var altAvg = altN > 0 ? (altSum / altN) : 85.0;
 
       var remaining = sortedCands.slice(1);
       var isBehind = trueTopCp < -50;
+      var isWinningComfortably = trueTopCp >= 150;
       var roll = hashFenRoll(pos.fen(), 19);
 
+      // Batas cpLoss dinamis: lebih luwes saat unggul (+1.50+) atau rata-rata > 88.5%, tetap ketat saat kritis
+      var dynamicCap = isWinningComfortably ? 58 : (currentAvg > 88.5 ? 50 : 42);
       var safeForHuman = remaining.filter(function(c) {
-        return isSafeHumanMove(pos, c, trueTopCp, 44);
+        return isSafeHumanMove(pos, c, trueTopCp, dynamicCap);
       });
 
-      var humMinLoss = 5, humMaxLoss = 28;
+      var humMinLoss = 6, humMaxLoss = 30;
       if (hasTacticalOpportunity) {
         humMinLoss = 0;
-        humMaxLoss = 16;
-      } else if (currentAvg > 89.0) {
-        humMinLoss = 16;
-        humMaxLoss = 36;
-      } else if (currentAvg < 87.4) {
+        humMaxLoss = 15;
+      } else if (currentAvg > 88.5) {
+        // Rata-rata terlalu tinggi (>88.5%): pilih langkah solid 22-55 cp agar turun halus ke 87-89%
+        humMinLoss = 22;
+        humMaxLoss = isWinningComfortably ? 58 : 48;
+      } else if (currentAvg < 87.2) {
+        // Rata-rata mulai turun (<87.2%): perketat ke langkah akurat 0-14 cp
         humMinLoss = 0;
         humMaxLoss = 14;
       } else {
-        if (roll < 0.45) { humMinLoss = 3; humMaxLoss = 18; }
-        else { humMinLoss = 12; humMaxLoss = 30; }
+        if (roll < 0.45) { humMinLoss = 4; humMaxLoss = 20; }
+        else { humMinLoss = 14; humMaxLoss = 34; }
       }
 
       var humanPool = safeForHuman.filter(function(c) {
@@ -1292,18 +1293,22 @@
           return (b.cp + biasB) - (a.cp + biasA);
         });
         humanCand = humanPool[0];
+      } else if (remaining.length > 0) {
+        // Fallback wajib: jangan biarkan HUMAN hilang selama masih ada >= 2 langkah legal & bukan mate in 1
+        var nonMateBlunder = remaining.filter(function(c) { return c.mate === null || c.mate < -2 || c.mate > 0; });
+        humanCand = nonMateBlunder.length > 0 ? nonMateBlunder[0] : remaining[0];
       }
 
       var afterHuman = remaining.filter(function(c) {
         return !humanCand || c.uci !== humanCand.uci;
       });
 
-      var altMinLoss = 22, altMaxLoss = 50;
-      if (altAvg > 86.2) { altMinLoss = 32; altMaxLoss = 54; }
+      var altMinLoss = 24, altMaxLoss = 55;
+      if (altAvg > 86.2) { altMinLoss = 34; altMaxLoss = 60; }
       else if (altAvg < 84.0) { altMinLoss = 12; altMaxLoss = 34; }
 
       var safeForAlt = afterHuman.filter(function(c) {
-        return isSafeHumanMove(pos, c, trueTopCp, 55);
+        return isSafeHumanMove(pos, c, trueTopCp, 62);
       });
 
       var altPool = safeForAlt.filter(function(c) {
@@ -1680,9 +1685,9 @@
           } else if (cand.tier === 'BEST' || cand.tier === 'BEST + HUMAN') {
             cand.preClass = (topCandidates.length > 1 && (trueTopEngineCp - topCandidates[1].cp) > 150) ? 'great' : 'best';
           } else if (cand.tier === 'HUMAN') {
-            cand.preClass = cpDrop <= 28 ? 'good' : 'inaccuracy';
+            cand.preClass = cpDrop <= 32 ? 'good' : 'inaccuracy';
           } else {
-            cand.preClass = cpDrop <= 35 ? 'good' : 'inaccuracy';
+            cand.preClass = cpDrop <= 38 ? 'good' : 'inaccuracy';
           }
         });
 
@@ -1709,7 +1714,7 @@
           top3: top3,
           humanBlunder: humanBlunder,
           bestCaps: top3[0] ? top3[0].capsScore : 98,
-          humanCaps: top3[1] ? top3[1].capsScore : (top3[0] ? top3[0].capsScore : 88.2),
+          humanCaps: top3[1] ? top3[1].capsScore : (top3[0] ? top3[0].capsScore : 88.0),
           altCaps: top3[2] ? top3[2].capsScore : 85.0,
           depth: actualDepth
         };
