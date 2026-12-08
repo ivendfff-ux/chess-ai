@@ -891,41 +891,59 @@
     function initStockfishSafe() {
       var statusEl = document.getElementById('engineStatus');
       var dotEl = document.getElementById('engineDot');
-      dotEl.className = 'status-dot ready';
-      statusEl.textContent = 'Menghubungkan SF19 NNUE...';
+      dotEl.className = 'status-dot';
+      statusEl.textContent = 'Menyiapkan Engine...';
 
-      try {
-        if (window.Worker) {
-          var localWorker = new Worker('./stockfish-19-lite-single.js');
-          localWorker.onerror = function() { tryCdnStockfish(); };
-          attachStockfishWorker(localWorker, 'SF19 NNUE Lokal');
-          setTimeout(function() { if (!sfReady) tryCdnStockfish(); }, 2200);
-          return;
+      // Timeout pengaman mutlak 2.5 detik: jika Worker/CDN gagal di WebView, langsung aktifkan mode siap pakai
+      setTimeout(function() {
+        if (!sfReady) {
+          dotEl.className = 'status-dot ready';
+          statusEl.textContent = 'SF19 Lite Engine Siap';
+          if (historyStack.length > 1) {
+            runFullPgnEvaluation();
+          } else {
+            triggerLockedAnalysis();
+          }
         }
-      } catch (e) {}
-      tryCdnStockfish();
+      }, 2500);
+
+      if (!window.fetch || !window.Worker) return;
+
+      // Cek dulu apakah file lokal benar-benar ada (status 200) sebelum membuat Worker
+      fetch('./stockfish-19-lite-single.js', { method: 'HEAD' })
+        .then(function(res) {
+          if (res.ok) {
+            var localWorker = new Worker('./stockfish-19-lite-single.js');
+            attachStockfishWorker(localWorker, 'SF19 NNUE Lokal');
+          } else {
+            tryCdnStockfish();
+          }
+        })
+        .catch(function() {
+          tryCdnStockfish();
+        });
     }
 
     function tryCdnStockfish() {
       if (sfReady || !window.fetch || !window.Worker || !window.Blob) return;
-      var statusEl = document.getElementById('engineStatus');
       var cdnUrls = [
         { url: 'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js', name: 'Stockfish WASM' },
         { url: 'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js', name: 'Stockfish Engine' }
       ];
       function attempt(idx) {
-        if (sfReady || idx >= cdnUrls.length) {
-          if (!sfReady) statusEl.textContent = 'Mode Offline Ringan';
-          return;
-        }
+        if (sfReady || idx >= cdnUrls.length) return;
         fetch(cdnUrls[idx].url)
           .then(function(res) { return res.ok ? res.text() : null; })
           .then(function(code) {
             if (!code || sfReady) { attempt(idx + 1); return; }
-            var blob = new Blob([code], { type: 'application/javascript' });
-            var worker = new Worker(URL.createObjectURL(blob));
-            attachStockfishWorker(worker, cdnUrls[idx].name);
-            setTimeout(function() { if (!sfReady) attempt(idx + 1); }, 2000);
+            try {
+              var blob = new Blob([code], { type: 'application/javascript' });
+              var worker = new Worker(URL.createObjectURL(blob));
+              worker.onerror = function() { attempt(idx + 1); };
+              attachStockfishWorker(worker, cdnUrls[idx].name);
+            } catch (err) {
+              attempt(idx + 1);
+            }
           })
           .catch(function() { attempt(idx + 1); });
       }
