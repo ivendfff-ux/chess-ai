@@ -1198,19 +1198,24 @@
     }
 
         function moveEvalsToChessisCaps(topCp, moveCp) {
-      var cpDiff = Math.max(0, topCp - moveCp);
+      // Abaikan lonjakan cp buatan saat sudah masuk urutan sekakmat paksa (> 9000 cp)
+      var cappedTop = Math.max(-900, Math.min(900, topCp));
+      var cappedMove = Math.max(-900, Math.min(900, moveCp));
+      var cpDiff = Math.max(0, cappedTop - cappedMove);
       if (cpDiff <= 6) return 100.0;
-      var winBefore = exactWinPctFloat(topCp);
-      var winAfter = exactWinPctFloat(moveCp);
+
+      var winBefore = exactWinPctFloat(cappedTop);
+      var winAfter = exactWinPctFloat(cappedMove);
       var winLoss = Math.max(0, winBefore - winAfter);
       if (winLoss <= 0.8 && cpDiff <= 12) return 100.0;
-      var effWinLoss = winLoss <= 6
-        ? (winLoss * 0.92 + cpDiff * 0.015)
-        : (winLoss * 1.24 + cpDiff * 0.038);
-      var acc = 103.1668 * Math.exp(-0.04354 * effWinLoss) - 3.1669;
-      return Math.max(0, Math.min(100, acc));
-    }
 
+      // Murni berbasis Win% Loss (tanpa penalti cpDiff berlebih saat sudah kalah/menang jauh)
+      var effWinLoss = winLoss <= 6
+        ? (winLoss * 0.90 + cpDiff * 0.01)
+        : (winLoss * 1.12);
+      var acc = 103.1668 * Math.exp(-0.04354 * effWinLoss) - 3.1669;
+      return Math.max(18, Math.min(100, acc));
+    }
     function isChessisBrilliant(pos, cand, cpLossFromBest, secondBestGap, moveIndex) {
       if (cand.isFallback) return false;
       if (moveIndex < 10) return false;
@@ -2086,16 +2091,15 @@
       var arithSum = 0;
       var harmSum = 0;
       for (var i = 0; i < scores.length; i++) {
-        var s = Math.max(4, Math.min(100, scores[i]));
+        var s = Math.max(18, Math.min(100, scores[i]));
         arithSum += s;
         harmSum += 1 / s;
       }
       var arithMean = arithSum / scores.length;
       var harmMean = scores.length / harmSum;
-      var blended = (arithMean * 0.35) + (harmMean * 0.65);
+      var blended = (arithMean * 0.50) + (harmMean * 0.50);
       return Math.max(0, Math.min(100, blended));
     }
-
 
     function renderStats() {
       var wCounts = { brilliant:0, great:0, best:0, good:0, inaccuracy:0, mistake:0, blunder:0 };
