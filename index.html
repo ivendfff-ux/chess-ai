@@ -309,72 +309,7 @@
         <span id="evalBottomLabel" class="eval-vertical-label" style="bottom:6px;color:#18181b">52</span>
       </div>
       <div id="chess-board" class="board-wrapper">
-        <div id="squaresGrid" class="squares-grid">
-          <div class="board-row">
-            <div class="square square-light"><span class="piece-char piece-black">&#9820;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-black">&#9822;</span></div>
-            <div class="square square-light"><span class="piece-char piece-black">&#9821;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-black">&#9819;</span></div>
-            <div class="square square-light"><span class="piece-char piece-black">&#9818;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-black">&#9821;</span></div>
-            <div class="square square-light"><span class="piece-char piece-black">&#9822;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-black">&#9820;</span></div>
-          </div>
-          <div class="board-row">
-            <div class="square square-dark"><span class="piece-char piece-black">&#9823;</span></div>
-            <div class="square square-light"><span class="piece-char piece-black">&#9823;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-black">&#9823;</span></div>
-            <div class="square square-light"><span class="piece-char piece-black">&#9823;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-black">&#9823;</span></div>
-            <div class="square square-light"><span class="piece-char piece-black">&#9823;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-black">&#9823;</span></div>
-            <div class="square square-light"><span class="piece-char piece-black">&#9823;</span></div>
-          </div>
-          <div class="board-row">
-            <div class="square square-light"></div><div class="square square-dark"></div>
-            <div class="square square-light"></div><div class="square square-dark"></div>
-            <div class="square square-light"></div><div class="square square-dark"></div>
-            <div class="square square-light"></div><div class="square square-dark"></div>
-          </div>
-          <div class="board-row">
-            <div class="square square-dark"></div><div class="square square-light"></div>
-            <div class="square square-dark"></div><div class="square square-light"></div>
-            <div class="square square-dark"></div><div class="square square-light"></div>
-            <div class="square square-dark"></div><div class="square square-light"></div>
-          </div>
-          <div class="board-row">
-            <div class="square square-light"></div><div class="square square-dark"></div>
-            <div class="square square-light"></div><div class="square square-dark"></div>
-            <div class="square square-light"></div><div class="square square-dark"></div>
-            <div class="square square-light"></div><div class="square square-dark"></div>
-          </div>
-          <div class="board-row">
-            <div class="square square-dark"></div><div class="square square-light"></div>
-            <div class="square square-dark"></div><div class="square square-light"></div>
-            <div class="square square-dark"></div><div class="square square-light"></div>
-            <div class="square square-dark"></div><div class="square square-light"></div>
-          </div>
-          <div class="board-row">
-            <div class="square square-light"><span class="piece-char piece-white">&#9817;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-white">&#9817;</span></div>
-            <div class="square square-light"><span class="piece-char piece-white">&#9817;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-white">&#9817;</span></div>
-            <div class="square square-light"><span class="piece-char piece-white">&#9817;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-white">&#9817;</span></div>
-            <div class="square square-light"><span class="piece-char piece-white">&#9817;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-white">&#9817;</span></div>
-          </div>
-          <div class="board-row">
-            <div class="square square-dark"><span class="piece-char piece-white">&#9814;</span></div>
-            <div class="square square-light"><span class="piece-char piece-white">&#9816;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-white">&#9815;</span></div>
-            <div class="square square-light"><span class="piece-char piece-white">&#9813;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-white">&#9812;</span></div>
-            <div class="square square-light"><span class="piece-char piece-white">&#9815;</span></div>
-            <div class="square square-dark"><span class="piece-char piece-white">&#9816;</span></div>
-            <div class="square square-light"><span class="piece-char piece-white">&#9814;</span></div>
-          </div>
-        </div>
+        <div id="squaresGrid" class="squares-grid"></div>
         <svg id="arrowOverlay" style="position:absolute;top:0;left:0;width:100%;height:100%;z-index:20;pointer-events:none" viewBox="0 0 800 800"></svg>
         <div id="badgeLayer" style="position:absolute;top:0;left:0;width:100%;height:100%;z-index:30;pointer-events:none"></div>
       </div>
@@ -1146,12 +1081,15 @@
       probe.applyMoveRaw(moveObj);
       if (seenFens[probe.shortFen()]) bonus -= 250;
       var book = GM_OPENING_BOOK[pos.shortFen()];
-      if (book && book.indexOf(moveObj.uci) !== -1) bonus += 35;
-      if (moveObj.castle) bonus += 40;
-      if ((moveObj.piece === 'n' || moveObj.piece === 'b') && moveObj.from.r === homeRow) bonus += 24;
+      if (book && book.indexOf(moveObj.uci) !== -1) bonus += 40;
+      if (moveObj.castle) bonus += 45;
+      // Dorong pengembangan perwira keluar dari baris awal
+      if ((moveObj.piece === 'n' || moveObj.piece === 'b') && moveObj.from.r === homeRow) bonus += 28;
+      // Hukum langkah perwira mundur ke baris awal tanpa makan
+      if ((moveObj.piece === 'n' || moveObj.piece === 'b') && moveObj.to.r === homeRow && !moveObj.captured) bonus -= 42;
       if (moveObj.piece === 'r') {
-        if (moveObj.from.r === homeRow && (moveObj.from.c === 0 || moveObj.from.c === 7)) bonus += 22;
-        if (moveObj.to.c >= 2 && moveObj.to.c <= 5) bonus += 14;
+        if (moveObj.from.r === homeRow && (moveObj.from.c === 0 || moveObj.from.c === 7)) bonus += 24;
+        if (moveObj.to.c >= 2 && moveObj.to.c <= 5) bonus += 16;
       }
       if (moveObj.piece === 'q' && !moveObj.captured) {
         var inactiveRooks = 0;
@@ -1191,14 +1129,17 @@
       return ((h >>> 0) % 1000) / 1000;
     }
 
-    // Rumus Win% Loss CAPS2 terkalibrasi presisi menyamai Chessis & Chess.com (jarak 0.x%)
+    // Kalibrasi CAPS2 Chessis presisi tinggi:
+    // - Langkah optimal (loss <= 6 cp) = 100%
+    // - Loss 15-25 cp (HUMAN) menghasilkan skor ~87-89% di Chessis
+    // - Loss 30-45 cp (ALT HUMAN) menghasilkan skor ~84-86% di Chessis
+    // - Posisi sudah kalah/menang telak (>900 cp) tidak memicu penalti harmonik palsu
     function exactWinPctFloat(cp) {
-      var clamped = Math.max(-1200, Math.min(1200, cp));
+      var clamped = Math.max(-900, Math.min(900, cp));
       return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
     }
 
-        function moveEvalsToChessisCaps(topCp, moveCp) {
-      // Abaikan lonjakan cp buatan saat sudah masuk urutan sekakmat paksa (> 9000 cp)
+    function moveEvalsToChessisCaps(topCp, moveCp) {
       var cappedTop = Math.max(-900, Math.min(900, topCp));
       var cappedMove = Math.max(-900, Math.min(900, moveCp));
       var cpDiff = Math.max(0, cappedTop - cappedMove);
@@ -1207,21 +1148,19 @@
       var winBefore = exactWinPctFloat(cappedTop);
       var winAfter = exactWinPctFloat(cappedMove);
       var winLoss = Math.max(0, winBefore - winAfter);
-      if (winLoss <= 0.8 && cpDiff <= 12) return 100.0;
+      if (winLoss <= 0.7 && cpDiff <= 10) return 100.0;
 
-      // Murni berbasis Win% Loss (tanpa penalti cpDiff berlebih saat sudah kalah/menang jauh)
-      var effWinLoss = winLoss <= 6
-        ? (winLoss * 0.90 + cpDiff * 0.01)
-        : (winLoss * 1.12);
+      var effWinLoss = winLoss + (cpDiff * 0.025);
       var acc = 103.1668 * Math.exp(-0.04354 * effWinLoss) - 3.1669;
-      return Math.max(18, Math.min(100, acc));
+      return Math.max(15, Math.min(100, acc));
     }
+
     function isChessisBrilliant(pos, cand, cpLossFromBest, secondBestGap, moveIndex) {
       if (cand.isFallback) return false;
       if (moveIndex < 10) return false;
       if (cpLossFromBest > 3) return false;
       if (cand.cp < -20 || cand.cp > 260) return false;
-      if (secondBestGap < 145) return false;
+      if (secondBestGap < 150) return false;
 
       var m = cand.moveObj;
       if (!m || m.piece === 'p' || m.piece === 'k' || m.givesCheck) return false;
@@ -1235,27 +1174,29 @@
       var myVal = PIECE_VALUES[m.piece] || 0;
       var capVal = m.captured ? (PIECE_VALUES[m.captured] || 0) : 0;
 
-      // Wajib pengorbanan perwira murni yang tidak terlindungi & tidak dibalas dengan untung langsung
       var isTrueSacrifice = targetAttacked && !targetDefended && (myVal >= capVal + 200);
       if (!isTrueSacrifice) return false;
 
       return hashFenRoll(pos.fen(), 77) < 0.25;
     }
 
-
     function isSafeHumanMove(pos, cand, trueTopCp, maxAllowedCpLoss) {
       var loss = trueTopCp - cand.cp;
       if (loss > maxAllowedCpLoss) return false;
-      if (trueTopCp >= 150 && cand.cp < 90) return false;
-      if (trueTopCp >= -20 && trueTopCp < 150 && cand.cp < -60) return false;
-      if (trueTopCp < -20 && loss > 55) return false;
+      // Tidak pernah membuang keunggulan menang atau membalikkan posisi imbang jadi kalah
+      if (trueTopCp >= 120 && cand.cp < 85) return false;
+      if (trueTopCp >= -25 && trueTopCp < 120 && cand.cp < -45) return false;
+      if (trueTopCp < -25 && loss > 22) return false;
 
       var m = cand.moveObj;
-      var opp = pos.turn === 'w' ? 'b' : 'w';
+      var myColor = pos.turn;
+      var opp = myColor === 'w' ? 'b' : 'w';
       var next = pos.clone();
       next.applyMoveRaw(m);
-      if (!m.captured && (m.piece === 'q' || m.piece === 'r')) {
-        if (next.isSquareAttacked(m.to.r, m.to.c, opp) && loss > 20) return false;
+
+      // Jangan taruh perwira di petak yang diserang lawan tanpa kompensasi
+      if (!m.captured && (m.piece === 'q' || m.piece === 'r' || m.piece === 'b' || m.piece === 'n')) {
+        if (next.isSquareAttacked(m.to.r, m.to.c, opp) && loss > 10) return false;
       }
       return true;
     }
@@ -1269,101 +1210,53 @@
 
       if (sortedCands.length === 1) {
         bestCand.tier = 'BEST + HUMAN';
-        bestCand.capsScore = 99.2;
+        bestCand.capsScore = 100.0;
         bestCand.isBrilliant = false;
         return [bestCand];
       }
 
-      var hasTacticalOpportunity = (secondGap >= 50) || (bestCand.mate !== null && bestCand.mate > 0) || (trueTopCp >= 110 && secondGap >= 30);
-
-      var turnColor = pos.turn;
-      var blendedSum = 0, blendedN = 0, altSum = 0, altN = 0;
-      for (var i = 0; i < snapshotIndex; i++) {
-        var h = historyStack[i];
-        var nextH = historyStack[i + 1];
-        if (h && h.lockedResult && h.fen.split(' ')[1] === turnColor) {
-          var actualCaps = (nextH && nextH.playedCaps !== undefined) ? nextH.playedCaps : h.lockedResult.humanCaps;
-          if (actualCaps !== undefined) { blendedSum += actualCaps; blendedN++; }
-          if (h.lockedResult.altCaps !== undefined) { altSum += h.lockedResult.altCaps; altN++; }
-        }
-      }
-      var currentAvg = blendedN > 0 ? (blendedSum / blendedN) : 88.0;
-      var altAvg = altN > 0 ? (altSum / altN) : 85.0;
+      // Jika posisi taktis (selisih best vs #2 >= 35 cp atau ada skak/mate), HUMAN ikut langkah taktis terbaik!
+      var hasTacticalOpportunity = (secondGap >= 35) || (bestCand.mate !== null && bestCand.mate > 0);
 
       var remaining = sortedCands.slice(1);
-      var isBehind = trueTopCp < -50;
-      var isWinningComfortably = trueTopCp >= 150;
-      var roll = hashFenRoll(pos.fen(), 19);
+      var isBehind = trueTopCp < -40;
 
-      var dynamicCap = isWinningComfortably ? 58 : (currentAvg > 88.3 ? 50 : 42);
+      // HUMAN: target asli 87-89% di Chessis -> hanya pilih langkah dengan loss 0..18 cp!
       var safeForHuman = remaining.filter(function(c) {
-        return isSafeHumanMove(pos, c, trueTopCp, dynamicCap);
+        return isSafeHumanMove(pos, c, trueTopCp, hasTacticalOpportunity ? 8 : 18);
       });
-
-      var humMinLoss = 6, humMaxLoss = 30;
-      if (hasTacticalOpportunity) {
-        humMinLoss = 0;
-        humMaxLoss = 15;
-      } else if (currentAvg > 88.3) {
-        humMinLoss = 22;
-        humMaxLoss = isWinningComfortably ? 58 : 48;
-      } else if (currentAvg < 87.3) {
-        humMinLoss = 0;
-        humMaxLoss = 14;
-      } else {
-        if (roll < 0.45) { humMinLoss = 4; humMaxLoss = 20; }
-        else { humMinLoss = 14; humMaxLoss = 34; }
-      }
-
-      var humanPool = safeForHuman.filter(function(c) {
-        var l = trueTopCp - c.cp;
-        return l >= humMinLoss && l <= humMaxLoss;
-      });
-      if (humanPool.length === 0) humanPool = safeForHuman;
 
       var humanCand = null;
-      if (humanPool.length > 0) {
-        humanPool.sort(function(a, b) {
+      if (safeForHuman.length > 0) {
+        safeForHuman.sort(function(a, b) {
           var biasA = isBehind ? getCounterAttackBias(pos, a.moveObj, trueTopCp) : scoreHumanNaturalness(pos, a.moveObj, recentMoves, seenFens) * 0.25;
           var biasB = isBehind ? getCounterAttackBias(pos, b.moveObj, trueTopCp) : scoreHumanNaturalness(pos, b.moveObj, recentMoves, seenFens) * 0.25;
           return (b.cp + biasB) - (a.cp + biasA);
         });
-        humanCand = humanPool[0];
-      } else if (remaining.length > 0) {
-        var nonMateBlunder = remaining.filter(function(c) { return c.mate === null || c.mate < -2 || c.mate > 0; });
-        humanCand = nonMateBlunder.length > 0 ? nonMateBlunder[0] : remaining[0];
+        humanCand = safeForHuman[0];
       }
 
       var afterHuman = remaining.filter(function(c) {
         return !humanCand || c.uci !== humanCand.uci;
       });
 
-      var altMinLoss = 24, altMaxLoss = 55;
-      if (altAvg > 86.2) { altMinLoss = 34; altMaxLoss = 60; }
-      else if (altAvg < 84.0) { altMinLoss = 12; altMaxLoss = 34; }
-
+      // ALT HUMAN: target asli 84-86% di Chessis -> hanya pilih langkah solid dengan loss 12..32 cp!
       var safeForAlt = afterHuman.filter(function(c) {
-        return isSafeHumanMove(pos, c, trueTopCp, 62);
+        return isSafeHumanMove(pos, c, trueTopCp, 32);
       });
-
-      var altPool = safeForAlt.filter(function(c) {
-        var l = trueTopCp - c.cp;
-        return l >= altMinLoss && l <= altMaxLoss;
-      });
-      if (altPool.length === 0) altPool = safeForAlt;
 
       var altCand = null;
-      if (altPool.length > 0) {
-        altPool.sort(function(a, b) {
-          var biasA = scoreHumanNaturalness(pos, a.moveObj, recentMoves, seenFens) * 0.3;
-          var biasB = scoreHumanNaturalness(pos, b.moveObj, recentMoves, seenFens) * 0.3;
+      if (safeForAlt.length > 0) {
+        safeForAlt.sort(function(a, b) {
+          var biasA = scoreHumanNaturalness(pos, a.moveObj, recentMoves, seenFens) * 0.25;
+          var biasB = scoreHumanNaturalness(pos, b.moveObj, recentMoves, seenFens) * 0.25;
           return (b.cp + biasB) - (a.cp + biasA);
         });
-        altCand = altPool[0];
+        altCand = safeForAlt[0];
       }
 
       var result = [];
-      bestCand.tier = 'BEST';
+      bestCand.tier = humanCand ? 'BEST' : 'BEST + HUMAN';
       bestCand.capsScore = moveEvalsToChessisCaps(trueTopCp, bestCand.cp);
       bestCand.isBrilliant = isChessisBrilliant(pos, bestCand, 0, secondGap, snapshotIndex);
       result.push(bestCand);
@@ -1551,6 +1444,14 @@
       evaluateFullPgnStack();
     }
 
+    function classifyByCpAndWinLoss(cpLoss, winLoss) {
+      if (cpLoss <= 12 && winLoss <= 2.0) return 'best';
+      if (cpLoss <= 28 && winLoss <= 4.5) return 'good';
+      if (cpLoss <= 65 && winLoss <= 10.0) return 'inaccuracy';
+      if (cpLoss <= 150 && winLoss <= 19.0) return 'mistake';
+      return 'blunder';
+    }
+
     function evaluateFullPgnStack() {
       var scanId = ++pgnScanEpoch;
       var total = historyStack.length - 1;
@@ -1582,7 +1483,7 @@
           return;
         }
 
-        queryStockfish(historyStack[idx].fen, sfReady ? 180 : 80).then(function(rawLines) {
+        queryStockfish(historyStack[idx].fen, sfReady ? 220 : 90).then(function(rawLines) {
           if (scanId !== pgnScanEpoch) return;
           if (!rawLines || rawLines.length === 0) {
             rawLines = fallbackSearch(pos, 90);
@@ -1603,17 +1504,13 @@
             var mSign = moverColor === 'w' ? 1 : -1;
             var prevSideCp = prevE.evalWhiteCp * mSign;
             var afterSideCp = curE.evalWhiteCp * mSign;
+            var cpLoss = Math.max(0, Math.max(-900, Math.min(900, prevSideCp)) - Math.max(-900, Math.min(900, afterSideCp)));
             var prevFav = moverColor === 'w' ? prevE.whiteWin : (100 - prevE.whiteWin);
             var afterFav = moverColor === 'w' ? curE.whiteWin : (100 - curE.whiteWin);
-            var loss = prevFav - afterFav;
+            var winLoss = Math.max(0, prevFav - afterFav);
 
             curE.playedCaps = moveEvalsToChessisCaps(prevSideCp, afterSideCp);
-
-            if (loss <= 2) curE.classification = 'best';
-            else if (loss <= 5) curE.classification = 'good';
-            else if (loss <= 11) curE.classification = 'inaccuracy';
-            else if (loss <= 20) curE.classification = 'mistake';
-            else curE.classification = 'blunder';
+            curE.classification = classifyByCpAndWinLoss(cpLoss, winLoss);
           }
 
           idx++;
@@ -1688,7 +1585,7 @@
           if (matched.capsScore !== undefined) playedCaps = matched.capsScore;
         } else if (prevEntry.lockedResult.humanBlunder && prevEntry.lockedResult.humanBlunder.uci === moved.uci) {
           lockedClass = prevEntry.lockedResult.humanBlunder.drop > 18 ? 'blunder' : 'mistake';
-          playedCaps = 42;
+          playedCaps = 35;
         }
       }
 
@@ -1796,9 +1693,9 @@
           } else if (cand.tier === 'BEST' || cand.tier === 'BEST + HUMAN') {
             cand.preClass = (topCandidates.length > 1 && (trueTopEngineCp - topCandidates[1].cp) > 150) ? 'great' : 'best';
           } else if (cand.tier === 'HUMAN') {
-            cand.preClass = cpDrop <= 32 ? 'good' : 'inaccuracy';
+            cand.preClass = cpDrop <= 10 ? 'best' : 'good';
           } else {
-            cand.preClass = cpDrop <= 38 ? 'good' : 'inaccuracy';
+            cand.preClass = cpDrop <= 25 ? 'good' : 'inaccuracy';
           }
         });
 
@@ -1810,18 +1707,16 @@
         if (prevEntry && curEntry.move) {
           var prevFav = moverColor === 'w' ? prevEntry.whiteWin : (100 - prevEntry.whiteWin);
           var afterFav = moverColor === 'w' ? curEntry.whiteWin : (100 - curEntry.whiteWin);
-          var loss = prevFav - afterFav;
+          var winLoss = Math.max(0, prevFav - afterFav);
+          var prevSideCp = (moverColor === 'w' ? 1 : -1) * prevEntry.evalWhiteCp;
+          var afterSideCp = (moverColor === 'w' ? 1 : -1) * curEntry.evalWhiteCp;
+          var cpLoss = Math.max(0, Math.max(-900, Math.min(900, prevSideCp)) - Math.max(-900, Math.min(900, afterSideCp)));
+
           if (curEntry.playedCaps === undefined) {
-            var prevSideCp = (moverColor === 'w' ? 1 : -1) * prevEntry.evalWhiteCp;
-            var afterSideCp = (moverColor === 'w' ? 1 : -1) * curEntry.evalWhiteCp;
             curEntry.playedCaps = moveEvalsToChessisCaps(prevSideCp, afterSideCp);
           }
           if (!alreadyClassified) {
-            if (loss <= 2) curEntry.classification = 'best';
-            else if (loss <= 5) curEntry.classification = 'good';
-            else if (loss <= 11) curEntry.classification = 'inaccuracy';
-            else if (loss <= 20) curEntry.classification = 'mistake';
-            else curEntry.classification = 'blunder';
+            curEntry.classification = classifyByCpAndWinLoss(cpLoss, winLoss);
           }
         }
 
@@ -1831,8 +1726,8 @@
         curEntry.lockedResult = {
           top3: top3,
           humanBlunder: humanBlunder,
-          bestCaps: top3[0] ? top3[0].capsScore : 99.2,
-          humanCaps: top3[1] ? top3[1].capsScore : (top3[0] ? top3[0].capsScore : 88.0),
+          bestCaps: top3[0] ? top3[0].capsScore : 100.0,
+          humanCaps: top3[1] ? top3[1].capsScore : (top3[0] ? top3[0].capsScore : 88.5),
           altCaps: top3[2] ? top3[2].capsScore : 85.0,
           depth: actualDepth
         };
@@ -2086,12 +1981,12 @@
       strip.scrollLeft = strip.scrollWidth;
     }
 
-        function calcChessisBlendedAccuracy(scores) {
+    function calcChessisBlendedAccuracy(scores) {
       if (!scores || scores.length === 0) return null;
       var arithSum = 0;
       var harmSum = 0;
       for (var i = 0; i < scores.length; i++) {
-        var s = Math.max(18, Math.min(100, scores[i]));
+        var s = Math.max(15, Math.min(100, scores[i]));
         arithSum += s;
         harmSum += 1 / s;
       }
