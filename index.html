@@ -282,7 +282,7 @@
         <div>
           <div class="brand-title-row">
             <h1 class="brand-title">ChessAI</h1>
-            <span id="headerAccBadge" class="badge-sf">SF19 · LOCK 90%</span>
+            <span id="headerAccBadge" class="badge-sf">SF19 · LOCK 89%</span>
             <span class="badge-author">by fakhrieu</span>
           </div>
           <div class="status-row">
@@ -302,8 +302,8 @@
 
     <div class="card target-lock-card">
       <div class="target-left">
-        <span class="target-label">Dual-Lock Presisi (CAPS2 Kalibrasi)</span>
-        <span id="targetStatusSub" class="target-sub">Sisimu: Putih (LOCK & ALT dikunci di 90.0%)</span>
+        <span class="target-label">Dynamic Target Balancer (Anti-Blunder)</span>
+        <span id="targetStatusSub" class="target-sub">Sisimu: Putih (LOCK & ALT dikunci di 89.0%)</span>
       </div>
       <div class="target-controls">
         <div class="side-switch">
@@ -311,7 +311,7 @@
           <button id="btnSideB" onclick="setMySide('b')" class="side-btn">Hitam</button>
         </div>
         <div class="acc-input-wrap">
-          <input id="targetAccInput" type="number" min="80" max="99" step="1" value="90" onblur="enforceMinTargetAcc()" onchange="updateLockedTargetAcc()" oninput="updateLockedTargetAcc()" class="acc-input" />
+          <input id="targetAccInput" type="number" min="80" max="99" step="1" value="89" onblur="enforceMinTargetAcc()" onchange="updateLockedTargetAcc()" oninput="updateLockedTargetAcc()" class="acc-input" />
           <span class="acc-suffix">%</span>
         </div>
       </div>
@@ -391,7 +391,7 @@
 
     <div class="card pv-card">
       <div class="pv-header">
-        <span id="pvHeaderMode">SISI KAMU · LOCK & ALT LOCK 90.0%</span>
+        <span id="pvHeaderMode">SISI KAMU · LOCK & ALT LOCK 89.0%</span>
         <span id="calcDepthInfo" style="color:#71717a">Siap</span>
       </div>
       <div id="pvList" style="display:flex;flex-direction:column;gap:5px"></div>
@@ -453,7 +453,7 @@
       great:      { symbol: '!',  label: 'Bagus Sekali', color: '#3b82f6', desc: 'Satu-satunya langkah akurat di situasi kritis.' },
       best:       { symbol: '*',  label: 'Terbaik',      color: '#22c55e', desc: 'Langkah terkuat pilihan utama engine.' },
       good:       { symbol: 'v',  label: 'Bagus',        color: '#84cc16', desc: 'Langkah manusiawi solid & aman.' },
-      inaccuracy: { symbol: '?!', label: 'Tidak Akurat', color: '#eab308', desc: 'Penyesuaian halus untuk mengunci akurasi.' },
+      inaccuracy: { symbol: '?!', label: 'Tidak Akurat', color: '#eab308', desc: 'Penyesuaian halus untuk menjaga akurasi target.' },
       mistake:    { symbol: '?',  label: 'Kesalahan',    color: '#f97316', desc: 'Memberi peluang balik kepada lawan.' },
       blunder:    { symbol: '??', label: 'Blunder',      color: '#ef4444', desc: 'Kesalahan fatal menjatuhkan posisi.' }
     };
@@ -853,7 +853,7 @@
         if (msg.indexOf('uciok') !== -1 && !sfReady) {
           sfWorker = worker;
           sfWorker.onmessage = handleStockfishMessage;
-          sfWorker.postMessage('setoption name MultiPV value 12');
+          sfWorker.postMessage('setoption name MultiPV value 16');
           sfWorker.postMessage('setoption name Skill Level value 20');
           sfWorker.postMessage('setoption name Contempt value 0');
           sfWorker.postMessage('isready');
@@ -1252,14 +1252,15 @@
       return hashFenRoll(pos.fen(), 77) < 0.25;
     }
 
-    function isWinningSafeCandidate(pos, c, trueTopCp, bestWinPct, maxCpLoss, maxWinDrop) {
+    function isWinningMarginSafe(pos, c, trueTopCp, bestWinPct, maxCpLoss, maxWinDrop) {
       var cpLoss = trueTopCp - c.cp;
       if (cpLoss > maxCpLoss) return false;
 
-      if (trueTopCp >= 220 && c.cp < 140) return false;
-      if (trueTopCp >= 110 && trueTopCp < 220 && c.cp < 75) return false;
-      if (trueTopCp >= -25 && trueTopCp < 110 && c.cp < -45) return false;
-      if (trueTopCp < -25 && cpLoss > 20) return false;
+      if (trueTopCp >= 350 && c.cp < 230) return false;
+      if (trueTopCp >= 200 && trueTopCp < 350 && c.cp < 130) return false;
+      if (trueTopCp >= 90 && trueTopCp < 200 && c.cp < 45) return false;
+      if (trueTopCp >= -25 && trueTopCp < 90 && c.cp < -55) return false;
+      if (trueTopCp < -25 && cpLoss > 24) return false;
 
       var wDrop = Math.max(0, bestWinPct - exactWinPctFloat(c.cp));
       if (wDrop > maxWinDrop) return false;
@@ -1269,7 +1270,7 @@
       var next = pos.clone();
       next.applyMoveRaw(m);
       if (!m.captured && (m.piece === 'q' || m.piece === 'r' || m.piece === 'b' || m.piece === 'n')) {
-        if (next.isSquareAttacked(m.to.r, m.to.c, opp) && cpLoss > 20) return false;
+        if (next.isSquareAttacked(m.to.r, m.to.c, opp) && cpLoss > 22) return false;
       }
       return true;
     }
@@ -1284,20 +1285,17 @@
       var isMateInOne = bestCand.mate !== null && bestCand.mate === 1;
 
       var scoresSoFar = [];
-      var inaccCountSoFar = 0;
       for (var i = 1; i <= snapshotIndex; i++) {
         var h = historyStack[i];
         var prevH = historyStack[i - 1];
         if (h && prevH && prevH.fen.split(' ')[1] === mySide) {
-          if (h.classification === 'inaccuracy' || h.classification === 'mistake' || h.classification === 'blunder') {
-            inaccCountSoFar++;
-          }
           var sc = h.playedCaps !== undefined ? h.playedCaps : (prevH.lockedResult ? prevH.lockedResult.humanCaps : undefined);
           if (sc !== undefined) scoresSoFar.push(sc);
         }
       }
 
       var target = Math.max(80, lockedTargetAcc);
+      var currentAcc = calcChessisBlendedAccuracy(scoresSoFar);
 
       if (isMateInOne || sortedCands.length === 1) {
         bestCand.tier = 'LOCK ' + target + '%';
@@ -1315,13 +1313,26 @@
         return singleOut;
       }
 
-      var maxInaccAllowed = target <= 84 ? 4 : (target <= 88 ? 3 : 2);
-      var lockTightToGood = inaccCountSoFar >= maxInaccAllowed;
-      var maxCpAllowance = lockTightToGood ? 28 : (target <= 84 ? 52 : (target <= 88 ? 40 : 32));
-      var maxWinAllowance = lockTightToGood ? 3.5 : (target <= 84 ? 5.5 : (target <= 88 ? 4.2 : 3.4));
+      var accSurplus = currentAcc !== null ? (currentAcc - target) : 0.8;
+      var maxCpAllowance;
+      var maxWinAllowance;
+
+      if (accSurplus > 2.5) {
+        maxCpAllowance = trueTopCp >= 180 ? 115 : 85;
+        maxWinAllowance = 9.5;
+      } else if (accSurplus > 0.5) {
+        maxCpAllowance = trueTopCp >= 180 ? 90 : 68;
+        maxWinAllowance = 7.2;
+      } else if (accSurplus >= -0.5) {
+        maxCpAllowance = 45;
+        maxWinAllowance = 4.6;
+      } else {
+        maxCpAllowance = 20;
+        maxWinAllowance = 2.4;
+      }
 
       var safePool = sortedCands.filter(function(c) {
-        return isWinningSafeCandidate(pos, c, trueTopCp, bestWinPct, maxCpAllowance, maxWinAllowance);
+        return isWinningMarginSafe(pos, c, trueTopCp, bestWinPct, maxCpAllowance, maxWinAllowance);
       });
       if (safePool.length === 0) safePool = [bestCand];
 
@@ -1331,11 +1342,11 @@
         var rawCaps = moveEvalsToChessisCaps(trueTopCp, c.cp, false);
         var projectedMatchAcc = calcChessisBlendedAccuracy(scoresSoFar.concat([rawCaps]));
         var distFromGoal = Math.abs(projectedMatchAcc - target);
-        var overshootPenalty = projectedMatchAcc > (target + 0.25) ? (projectedMatchAcc - (target + 0.25)) * 6.5 : 0;
-        var undershootPenalty = projectedMatchAcc < (target - 0.35) ? ((target - 0.35) - projectedMatchAcc) * 5.0 : 0;
+        var overshootPenalty = projectedMatchAcc > (target + 0.2) ? (projectedMatchAcc - (target + 0.2)) * 8.0 : 0;
+        var undershootPenalty = projectedMatchAcc < (target - 0.35) ? ((target - 0.35) - projectedMatchAcc) * 5.5 : 0;
         var nat = isBehind
           ? getCounterAttackBias(pos, c.moveObj, trueTopCp) * 0.012
-          : scoreHumanNaturalness(pos, c.moveObj, recentMoves, seenFens) * 0.006;
+          : scoreHumanNaturalness(pos, c.moveObj, recentMoves, seenFens) * 0.008;
 
         return {
           cand: c,
@@ -1353,7 +1364,7 @@
       var pLoss = Math.max(0, trueTopCp - primaryLock.cp);
       primaryLock.tier = 'LOCK ' + target + '%';
       primaryLock.capsScore = primaryItem.rawCaps;
-      primaryLock.isBrilliant = isChessisBrilliant(pos, primaryLock, pLoss, secondGap, snapshotIndex);
+      primaryLock.isBrilliant = accSurplus <= 0.4 && isChessisBrilliant(pos, primaryLock, pLoss, secondGap, snapshotIndex);
       result.push(primaryLock);
 
       var altItem = null;
@@ -1496,7 +1507,7 @@
 
     var game = new FastChess();
     var mySide = 'w';
-    var lockedTargetAcc = 90;
+    var lockedTargetAcc = 89;
     var flipped = false;
     var selectedSq = null;
     var legalTargets = [];
@@ -1705,9 +1716,9 @@
     function classifyByCpAndWinLoss(cpLoss, winLoss, isBookOrMate) {
       if (isBookOrMate) return 'best';
       if (cpLoss <= 12 && winLoss <= 2.0) return 'best';
-      if (cpLoss <= 32 && winLoss <= 4.5) return 'good';
-      if (cpLoss <= 68 && winLoss <= 10.0) return 'inaccuracy';
-      if (cpLoss <= 150 && winLoss <= 19.0) return 'mistake';
+      if (cpLoss <= 36 && winLoss <= 5.0) return 'good';
+      if (cpLoss <= 78 && winLoss <= 11.0) return 'inaccuracy';
+      if (cpLoss <= 155 && winLoss <= 19.0) return 'mistake';
       return 'blunder';
     }
 
@@ -1939,7 +1950,7 @@
           }
         }
 
-        if (topCandidates.length < 2 && legal.length >= 2) {
+        if (topCandidates.length < 4 && legal.length >= 2) {
           for (var k = 0; k < legal.length; k++) {
             var lm = legal[k];
             if (!topCandidates.some(function(x) { return x.uci === lm.uci; })) {
@@ -1948,7 +1959,7 @@
               nextProbe.applyMoveRaw(lm);
               var estCp = -evaluateStatic(nextProbe);
               topCandidates.push({ uci: lm.uci, moveObj: lm, cp: estCp, mate: null, depth: 2, pvUci: [lm.uci], isFallback: true });
-              if (topCandidates.length >= 4) break;
+              if (topCandidates.length >= 6) break;
             }
           }
         }
@@ -1982,7 +1993,7 @@
 
           if (cand.isBrilliant) {
             cand.preClass = 'brilliant';
-          } else if (cpDrop <= 10) {
+          } else if (cpDrop <= 12) {
             cand.preClass = (topCandidates.length > 1 && (trueTopEngineCp - topCandidates[1].cp) > 150) ? 'great' : 'best';
           } else if (cpDrop <= 38) {
             cand.preClass = 'good';
