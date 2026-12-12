@@ -302,7 +302,7 @@
 
     <div class="card target-lock-card">
       <div class="target-left">
-        <span class="target-label">CAPS2 Chess.com Sync + Anti-Kalah</span>
+        <span class="target-label">Deep MultiPV-5 · Anti-Comeback Guard</span>
         <span id="targetStatusSub" class="target-sub">Sisimu: Putih (LOCK & ALT dikunci di 89.0%)</span>
       </div>
       <div class="target-controls">
@@ -853,7 +853,7 @@
         if (msg.indexOf('uciok') !== -1 && !sfReady) {
           sfWorker = worker;
           sfWorker.onmessage = handleStockfishMessage;
-          sfWorker.postMessage('setoption name MultiPV value 16');
+          sfWorker.postMessage('setoption name MultiPV value 5');
           sfWorker.postMessage('setoption name Skill Level value 20');
           sfWorker.postMessage('setoption name Contempt value 0');
           sfWorker.postMessage('isready');
@@ -1254,15 +1254,18 @@
       return hashFenRoll(pos.fen(), 77) < 0.25;
     }
 
-    function isAntiLossMarginSafe(pos, c, trueTopCp, bestWinPct, maxCpLoss, maxWinDrop) {
+    function isAntiComebackSafe(pos, c, trueTopCp, bestWinPct, maxCpLoss, maxWinDrop, requireDeepEngine) {
+      if (requireDeepEngine && c.isFallback) return false;
+
       var cpLoss = trueTopCp - c.cp;
       if (cpLoss > maxCpLoss) return false;
 
-      if (trueTopCp >= 400 && c.cp < 270) return false;
-      if (trueTopCp >= 220 && trueTopCp < 400 && c.cp < 160) return false;
-      if (trueTopCp >= 90 && trueTopCp < 220 && c.cp < 65) return false;
-      if (trueTopCp >= -20 && trueTopCp < 90 && c.cp < -30) return false;
-      if (trueTopCp < -20 && cpLoss > 16) return false;
+      if (trueTopCp >= 500 && c.cp < 360) return false;
+      if (trueTopCp >= 300 && trueTopCp < 500 && c.cp < 220) return false;
+      if (trueTopCp >= 180 && trueTopCp < 300 && c.cp < 135) return false;
+      if (trueTopCp >= 75 && trueTopCp < 180 && c.cp < 55) return false;
+      if (trueTopCp >= -20 && trueTopCp < 75 && c.cp < -25) return false;
+      if (trueTopCp < -20 && cpLoss > 14) return false;
 
       var wDrop = Math.max(0, bestWinPct - exactWinPctFloat(c.cp));
       if (wDrop > maxWinDrop) return false;
@@ -1272,18 +1275,21 @@
       var next = pos.clone();
       next.applyMoveRaw(m);
       if (!m.captured && (m.piece === 'q' || m.piece === 'r' || m.piece === 'b' || m.piece === 'n')) {
-        if (next.isSquareAttacked(m.to.r, m.to.c, opp) && cpLoss > 16) return false;
+        if (next.isSquareAttacked(m.to.r, m.to.c, opp) && cpLoss > 12) return false;
       }
       return true;
     }
 
     function buildUserLockedSuggestions(pos, sortedCands, recentMoves, seenFens, snapshotIndex) {
-      var bestCand = sortedCands[0];
+      var engineVerifiedCands = sortedCands.filter(function(c) { return !c.isFallback; });
+      var poolSource = engineVerifiedCands.length > 0 ? engineVerifiedCands : sortedCands;
+      var bestCand = poolSource[0];
       if (!bestCand) return [];
 
+      var hasDeepEngine = engineVerifiedCands.length > 0;
       var trueTopCp = bestCand.cp;
       var bestWinPct = exactWinPctFloat(trueTopCp);
-      var secondGap = sortedCands.length > 1 ? (trueTopCp - sortedCands[1].cp) : 200;
+      var secondGap = poolSource.length > 1 ? (trueTopCp - poolSource[1].cp) : 200;
       var isMateInOne = bestCand.mate !== null && bestCand.mate === 1;
 
       var scoresSoFar = [];
@@ -1299,14 +1305,14 @@
       var target = Math.max(80, lockedTargetAcc);
       var currentAcc = calcChessisBlendedAccuracy(scoresSoFar);
 
-      if (isMateInOne || sortedCands.length === 1) {
+      if (isMateInOne || poolSource.length === 1) {
         bestCand.tier = 'LOCK ' + target + '%';
         bestCand.capsScore = moveEvalsToChessisCaps(trueTopCp, bestCand.cp, isMateInOne);
         bestCand.isBrilliant = isChessisBrilliant(pos, bestCand, 0, secondGap, snapshotIndex);
 
         var singleOut = [bestCand];
-        if (sortedCands.length > 1) {
-          var altMate = sortedCands[1];
+        if (poolSource.length > 1 && isAntiComebackSafe(pos, poolSource[1], trueTopCp, bestWinPct, 75, 6.5, hasDeepEngine)) {
+          var altMate = poolSource[1];
           altMate.tier = 'ALT LOCK ' + target + '%';
           altMate.capsScore = moveEvalsToChessisCaps(trueTopCp, altMate.cp, false);
           altMate.isBrilliant = false;
@@ -1322,24 +1328,24 @@
       var maxWinAllowance;
 
       if (isEqualOrSharp) {
-        maxCpAllowance = accSurplus > 1.2 ? 22 : 14;
-        maxWinAllowance = accSurplus > 1.2 ? 2.6 : 1.8;
+        maxCpAllowance = accSurplus > 1.2 ? 16 : 10;
+        maxWinAllowance = accSurplus > 1.2 ? 2.0 : 1.4;
       } else if (isClearWinning && accSurplus > 2.0) {
-        maxCpAllowance = 95;
-        maxWinAllowance = 8.0;
+        maxCpAllowance = 80;
+        maxWinAllowance = 6.8;
       } else if (isClearWinning && accSurplus > 0.4) {
-        maxCpAllowance = 72;
-        maxWinAllowance = 6.2;
+        maxCpAllowance = 60;
+        maxWinAllowance = 5.2;
       } else if (accSurplus >= -0.4) {
-        maxCpAllowance = 36;
-        maxWinAllowance = 3.8;
+        maxCpAllowance = 30;
+        maxWinAllowance = 3.2;
       } else {
-        maxCpAllowance = 16;
-        maxWinAllowance = 2.0;
+        maxCpAllowance = 12;
+        maxWinAllowance = 1.6;
       }
 
-      var safePool = sortedCands.filter(function(c) {
-        return isAntiLossMarginSafe(pos, c, trueTopCp, bestWinPct, maxCpAllowance, maxWinAllowance);
+      var safePool = poolSource.filter(function(c) {
+        return isAntiComebackSafe(pos, c, trueTopCp, bestWinPct, maxCpAllowance, maxWinAllowance, hasDeepEngine);
       });
       if (safePool.length === 0) safePool = [bestCand];
 
@@ -1377,9 +1383,9 @@
       var altItem = null;
       if (scoredPool.length > 1) {
         altItem = scoredPool[1];
-      } else if (sortedCands.length > 1) {
-        var backupCand = sortedCands[1];
-        if (isAntiLossMarginSafe(pos, backupCand, trueTopCp, bestWinPct, isEqualOrSharp ? 26 : 85, isEqualOrSharp ? 3.0 : 7.0)) {
+      } else if (poolSource.length > 1) {
+        var backupCand = poolSource[1];
+        if (isAntiComebackSafe(pos, backupCand, trueTopCp, bestWinPct, isEqualOrSharp ? 20 : 75, isEqualOrSharp ? 2.4 : 6.2, hasDeepEngine)) {
           altItem = {
             cand: backupCand,
             rawCaps: moveEvalsToChessisCaps(trueTopCp, backupCand.cp, false)
@@ -1959,24 +1965,13 @@
           }
         }
 
-        if (topCandidates.length < 4 && legal.length >= 2) {
-          for (var k = 0; k < legal.length; k++) {
-            var lm = legal[k];
-            if (!topCandidates.some(function(x) { return x.uci === lm.uci; })) {
-              if (!lm.san) lm.san = game.buildSan(lm, legal);
-              var nextProbe = game.clone();
-              nextProbe.applyMoveRaw(lm);
-              var estCp = -evaluateStatic(nextProbe);
-              topCandidates.push({ uci: lm.uci, moveObj: lm, cp: estCp, mate: null, depth: 2, pvUci: [lm.uci], isFallback: true });
-              if (topCandidates.length >= 6) break;
-            }
-          }
-        }
-
         if (topCandidates.length === 0 && legal.length > 0) {
-          var firstM = legal[0];
-          if (!firstM.san) firstM.san = game.buildSan(firstM, legal);
-          topCandidates.push({ uci: firstM.uci, moveObj: firstM, cp: 0, mate: null, depth: 2, pvUci: [firstM.uci], isFallback: true });
+          var fallbackList = fallbackSearch(game, 500);
+          for (var f = 0; f < fallbackList.length; f++) {
+            var fb = fallbackList[f];
+            if (!fb.moveObj.san) fb.moveObj.san = game.buildSan(fb.moveObj, legal);
+            topCandidates.push(fb);
+          }
         }
 
         topCandidates.sort(function(a, b) {
